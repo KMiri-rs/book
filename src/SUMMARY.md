@@ -15,7 +15,7 @@
 - [系统总览](./overview.md)
 - [设计目标与原则](./goals-and-principles.md)
 - [核心设计](./core-design.md)
-  - [星绽内核内存分配与 KMiri 交互](./core-design/kmiri-asterinas-allocation.md)
+  - [Asterinas 内核分配建模与 BlueOS/Tock 对照](./core-design/kmiri-asterinas-allocation.md)
   - [页表与地址翻译模拟](./core-design/kernel-page-tables.md)
   - [中断模拟](./core-design/kernel-interrupts.md)
   - [多核与 SMP 模拟](./core-design/kernel-smp.md)
