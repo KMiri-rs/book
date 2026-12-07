@@ -1,23 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 300" width="900" height="300" role="img" aria-labelledby="t d" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="15" fill="#222">
-<title id="t">普通 Miri 与 KMiri 的并发执行顺序</title>
-<desc id="d">普通 Miri 在任意线程之间随机切换。KMiri 中每个 CPU 在任一时刻绑定一个线程，解释器在 CPU 之间随机切换；同一 CPU 上的线程只在内核调度时切换。</desc>
-<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#444"/></marker></defs><rect width="100%" height="100%" fill="#fff"/>
-<g font-size="18" font-weight="bold" text-anchor="middle"><text x="200" y="34">普通 Miri</text><text x="660" y="34">KMiri</text></g>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 390" width="1000" height="390" role="img" aria-labelledby="t d" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="15" fill="#222">
+<title id="t">普通 Miri 与 KMiri 的线程调度模型</title>
+<desc id="d">普通 Miri 可在线程间随机切换。KMiri 中每个 CPU 绑定一个活动线程，同一 CPU 的线程由内核调度器切换；解释器在每个 MIR 基本块结束时，按配置的 switch_rate 概率选择另一个可运行 CPU。CPU 上下文由单个 Miri 引擎串行执行，seed 和配置可复现被探索到的交错，但不穷举所有交错。</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#444"/></marker></defs><rect width="100%" height="100%" fill="#fff"/>
+<g font-size="18" font-weight="bold" text-anchor="middle"><text x="205" y="35">普通 Miri</text><text x="690" y="35">KMiri</text></g>
 <g stroke="#555" stroke-width="1.5">
-<rect x="170" y="70" width="140" height="40" rx="4" fill="#dde8f4"/><rect x="170" y="140" width="140" height="40" rx="4" fill="#dde8f4"/><rect x="170" y="210" width="140" height="40" rx="4" fill="#dde8f4"/>
-<rect x="480" y="80" width="100" height="40" rx="4" fill="#e2efda"/><rect x="480" y="190" width="100" height="40" rx="4" fill="#e2efda"/>
-<rect x="620" y="80" width="110" height="40" rx="4" fill="#dde8f4"/><rect x="620" y="190" width="110" height="40" rx="4" fill="#dde8f4"/>
-<rect x="780" y="80" width="100" height="40" rx="4" fill="#f2f2f2" stroke-dasharray="5 3"/>
+<rect x="135" y="85" width="140" height="44" rx="5" fill="#dde8f4"/><rect x="135" y="160" width="140" height="44" rx="5" fill="#dde8f4"/><rect x="135" y="235" width="140" height="44" rx="5" fill="#dde8f4"/>
+<rect x="445" y="90" width="480" height="105" rx="8" fill="#f4f8fc" stroke="#c8d6e8"/><rect x="445" y="215" width="480" height="105" rx="8" fill="#f6f3fb" stroke="#d8cfe8"/>
+<rect x="475" y="122" width="115" height="40" rx="5" fill="#e2efda"/><rect x="645" y="122" width="125" height="40" rx="5" fill="#dde8f4"/>
+<rect x="475" y="247" width="115" height="40" rx="5" fill="#e2efda"/><rect x="645" y="247" width="125" height="40" rx="5" fill="#dde8f4"/>
+<rect x="795" y="108" width="100" height="64" rx="6" fill="#fff4cc"/>
 </g>
-<g text-anchor="middle"><text x="240" y="96">线程 1</text><text x="240" y="166">线程 2</text><text x="240" y="236">线程 3</text>
-<text x="530" y="106">CPU 0</text><text x="530" y="216">CPU 1</text><text x="675" y="106">线程 1</text><text x="675" y="216">线程 2</text><text x="830" y="106" fill="#666">线程 3</text></g>
+<g text-anchor="middle"><text x="205" y="113">线程 1</text><text x="205" y="188">线程 2</text><text x="205" y="263">线程 3</text>
+<text x="532" y="147">CPU 0</text><text x="708" y="147">活动线程 A</text><text x="532" y="272">CPU 1</text><text x="708" y="272">活动线程 B</text>
+<text x="845" y="133" font-size="12">单个 Miri 引擎</text><text x="845" y="153" font-size="12" fill="#555">串行推进</text></g>
 <g stroke="#444" stroke-width="1.5" fill="none" marker-end="url(#a)">
-<path d="M130,160 C150,160 150,90 168,90"/><line x1="130" y1="160" x2="168" y2="160"/><path d="M130,160 C150,160 150,230 168,230"/>
-<path d="M440,155 C460,155 460,100 478,100"/><path d="M440,155 C460,155 460,210 478,210"/>
-<path d="M730,92 C750,70 760,70 778,92" marker-start="url(#a)"/>
+<path d="M95,182 C115,182 115,107 133,107"/><line x1="95" y1="182" x2="133" y2="182"/><path d="M95,182 C115,182 115,257 133,257"/>
+<line x1="590" y1="142" x2="643" y2="142"/><line x1="590" y1="267" x2="643" y2="267"/>
+<path d="M590,105 C610,68 625,68 645,105" stroke-dasharray="5 4"/><path d="M645,307 C625,344 610,344 590,307" stroke-dasharray="5 4"/>
+<path d="M770,142 C785,142 785,142 793,142" stroke-dasharray="5 4"/>
 </g>
-<g stroke="#888" stroke-width="1.5" stroke-dasharray="5 4"><line x1="580" y1="100" x2="620" y2="100"/><line x1="580" y1="210" x2="620" y2="210"/></g>
-<g text-anchor="end"><text x="120" y="155">随机切换</text><text x="430" y="150">随机切换</text><text x="430" y="172" font-size="13" fill="#555">CPU</text></g>
-<text x="755" y="60" font-size="13" fill="#555" text-anchor="middle">内核调度</text>
-<g font-size="13" fill="#555" text-anchor="middle"><text x="200" y="285">任意两个线程之间都可能切换</text><text x="660" y="275">CPU 之间随机切换；</text><text x="660" y="294">同一 CPU 上的线程只在内核调度时切换</text></g>
+<g text-anchor="middle" font-size="13" fill="#555"><text x="205" y="310">线程之间随机切换</text><text x="620" y="65">内核调度：同一 CPU 上切换任务</text><text x="615" y="225">基本块边界随机切换 CPU</text><text x="840" y="188">[smp].switch_rate</text></g>
+<text x="500" y="368" text-anchor="middle" font-size="13" fill="#555">随机采样由 seed 复现；只覆盖探索到的交错，不是并行执行，也不穷举所有执行顺序</text>
 </svg>

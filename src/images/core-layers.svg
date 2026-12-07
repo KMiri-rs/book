@@ -15,7 +15,7 @@
 <text x="205" y="162" font-weight="bold">x86-64 / RISC-V 架构层</text><text x="205" y="184" font-size="13" fill="#555">含汇编：建立页表、切换上下文</text>
 <text x="205" y="267" font-weight="bold">引导程序</text>
 <text x="205" y="343" font-weight="bold">真实 CPU 与 MMU</text>
-<text x="615" y="86" font-weight="bold">内核通用代码</text><text x="615" y="108" font-size="13" fill="#555">同一份代码，不需要修改</text>
+<text x="615" y="86" font-weight="bold">内核通用代码</text><text x="615" y="108" font-size="13" fill="#555">通用部分尽量保持原样</text>
 <text x="615" y="162" font-weight="bold">Mirch 架构层</text><text x="615" y="184" font-size="13" fill="#555">纯 Rust：硬件操作改为调用 Shims</text>
 <text x="615" y="258" font-weight="bold">KMiri 解释器（Mirch 伪架构）</text><text x="615" y="280" font-size="13" fill="#555">伪物理内存 · 页状态 · 页表 · 线程与 CPU</text>
 <text x="615" y="343" font-weight="bold">宿主机上的 Rust 标准库</text>

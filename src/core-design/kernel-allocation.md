@@ -1,0 +1,145 @@
+# 内核内存分配建模
+
+KMiri 要检查内核分配出的对象，首先要知道内存在哪、何时交给调用方、何时归还 allocator。本文分两部分说明：先介绍通用建模思路，再说明 Asterinas、BlueOS 和 Tock 各自采用的接入方式。
+
+## KMiri 如何解释内核分配
+
+r[kernel-allocation.general-model]
+
+### 分配器照常工作，KMiri 跟踪分配边界
+
+r[kernel-allocation.allocator-boundary]
+
+KMiri 不替内核选择空闲地址，也不重写内核 allocator。内核仍运行自己的 frame allocator、slab、buddy 或其他分配器；适配层在关键边界告诉 KMiri：“这段内存现在成为一个对象”“这个对象现在归还给 allocator”。KMiri 据此为调用方创建或结束 Miri allocation，后续普通 Rust 读写仍由 Miri 检查。
+
+一条典型的堆分配路径如下：
+
+```mermaid
+sequenceDiagram
+    participant Caller as Box/Vec 等调用方
+    participant Adapter as 内核 allocator 适配层
+    participant Allocator as 内核 heap allocator
+    participant KMiri as KMiri / Miri
+
+    Caller->>Adapter: alloc(Layout)
+    Adapter->>Allocator: 请求一块内存
+    Allocator-->>Adapter: 返回地址
+    Adapter->>KMiri: object_born(ptr, size, align)
+    KMiri-->>Adapter: 返回带 Miri allocation 语义的对象指针
+    Adapter-->>Caller: 返回对象指针
+    Caller->>KMiri: 对象读写接受边界、初始化、借用和数据竞争检查
+
+    Caller->>Adapter: dealloc(ptr, Layout)
+    Adapter->>KMiri: object_died(ptr, Layout)
+    KMiri-->>Adapter: 结束对象并返回 allocator 可用的地址指针
+    Adapter->>Allocator: 归还这块内存
+```
+
+分配通知需要发生在内存交给调用方之前；释放通知需要发生在内存重新进入 allocator 的空闲结构之前。这样一个仍存活的大块后备内存中，即使某个小对象已被释放并复用，KMiri 仍能区分旧对象和新对象的生命周期。
+
+### 两层生命周期：后备内存与分配对象
+
+r[kernel-allocation.backing-and-object]
+
+不同内核管理 allocator backing 的方式不同，但通常都要区分以下两层：
+
+| 层次 | 含义 | KMiri 可检查的内容 |
+| --- | --- | --- |
+| 后备内存 | allocator 可管理的物理页、固定地址区域或 `pool` | 地址范围、页状态、初始化状态，以及 backing 是否仍可用 |
+| 分配对象 | allocator 实际交付给 Rust 调用方的一次分配 | 对象大小/对齐、有效生命周期、对象内访问与释放后的访问 |
+
+Asterinas 通过 page shim 跟踪物理页，再通过 heap object shim 跟踪堆对象。无 MMU 的 BlueOS 则把 allocator 管理的 DRAM 声明为 pool，再在 pool 内叠加对象 allocation。只有静态地址区域的配置可以提供 backing 和边界，但不会自动产生每次 heap alloc/free 的生命周期事件。
+
+### 对象生命周期通知的作用
+
+r[kernel-allocation.lifecycle-notifications]
+
+- **分配时：** KMiri 按实际分配大小与对齐建立 Miri allocation，并把具有相应 provenance 的指针交给内核 allocator 适配层，再由它返回给 Rust 调用方。
+- **释放时：** KMiri 结束对象 allocation。旧指针之后的访问可以被报告为 dangling/use-after-free；错误的释放布局也可在支持 layout-aware free 的路径上诊断。
+- **复用时：** 同一地址再次分配代表新的对象生命周期。allocator 管理空闲链表等元数据时，需要使用 KMiri 返回的 allocator-side 地址指针，而不能通过已经结束的对象继续访问。
+- **重新分配时：** 若适配层实现 realloc begin/end 通知，KMiri 可在 allocator 操作期间让旧对象退出地址查找，并在成功后建立新对象；失败时保留旧对象。
+
+具体能否报告 UB 仍取决于测例是否执行到了相关分配、释放和失效访问，也取决于当前启用的 Miri 借用模型。固定地址 backing 本身不能替代对象生命周期通知。
+
+## 三个内核的接入特点
+
+r[kernel-allocation.kernel-adaptations]
+
+### Asterinas：物理页和 GlobalAlloc 对象分别跟踪
+
+r[kernel-allocation.asterinas]
+
+Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在两个边界建模：
+
+1. OSTD frame allocator 分配、释放物理页时，通过 `kern_miri_alloc_pages` / `kern_miri_dealloc_pages` 通知 KMiri。页改作 slab、页表等用途时，可通过 `kern_miri_retype_pages` 登记类型和 slot 布局。
+2. OSTD 的 `GlobalAlloc::alloc` 从 slab 或 large-slot heap 拿到地址后，在交给调用方前调用 `kern_miri_object_born(ptr, layout.size(), layout.align())`。释放时在内存交回 heap allocator 前调用 `kern_miri_object_died_layout`。
+
+第二层是近期补充的内核 heap tracking：Miri allocation 的大小和对齐按 Rust 实际 `Layout` 建立，而不是按整个 slab 页或 slot 容量建立。因此，页仍被 allocator 使用时，页内一个已释放对象仍能结束自己的 Miri allocation。slab 与 large allocation 都经过 `GlobalAlloc` 的对象通知路径。
+
+释放顺序也有意义：Asterinas 先结束对象，再将 slot 归还 allocator。这样旧对象不会在 allocator 已开始复用该地址时仍被 KMiri 当作活对象；allocator 后续操作通过仅携带地址的指针访问空闲结构。
+
+**适合检查：** 物理页状态问题、heap use-after-free、错误释放布局、对象越界，以及 Miri 借用模型能识别的内存错误。具体覆盖仍取决于测试执行路径。
+
+### BlueOS：无 MMU 的 DRAM pool 加对象通知
+
+r[kernel-allocation.blueos]
+
+BlueOS 的 KMiri 板设置 `page_table = false`，allocator 管理的 DRAM 区间在 `kmiri.toml` 中声明为 `[[pool]]`。BlueOS 的 buddy/slab allocator 继续按自己的规则分配地址，KMiri 不替 allocator 做地址选择。
+
+在 `#[cfg(miri)]` 下，BlueOS allocator 通过 `allocator/notify.rs` 在实际分配器边界调用 KMiri：
+
+| allocator 操作 | 通知方式 |
+| --- | --- |
+| 分配成功 | `object_born(ptr, size, align)` |
+| 释放前 | `object_died(ptr)` |
+| realloc 前后 | `object_realloc_begin(ptr)`、`object_realloc_end(old, new, size, align)` |
+
+KMiri 将 pool 作为覆盖 allocator 可管理区域的后备 allocation，再优先把地址解析到其中活跃的对象 allocation。allocator 因而可以在 pool 上维护自己的元数据，KMiri 同时能检查发给调用方的对象边界和生命周期。realloc 成功时，KMiri 建立新的对象并保留可迁移范围内的初始化状态；失败时保留旧对象。
+
+**与 Asterinas 的区别：** BlueOS 这条路径用 pool 描述无 MMU 的 allocator backing，不走 Asterinas 的页表翻译和物理页对象映射；同时 BlueOS 当前接入还显式封装了 realloc 生命周期通知。
+
+### Tock：固定地址内存区，不是逐对象 heap tracking
+
+r[kernel-allocation.tock]
+
+当前固定的 Tock `qemu_rv64_virt` KMiri 板同样设置 `page_table = false`。板级 `kmiri.toml` 用 `[[kalloc]]` 描述 app image（`_sapps.._eapps`）、app RAM（`_sappmem.._eappmem`）以及 UART、CLINT、VirtIO MMIO、PLIC 等地址区。启动代码通过 linker symbols 取得 app image 和 app memory，并把它们交给 `load_processes`。
+
+这为 KMiri 提供固定地址的内存 backing，让解释执行中的内核代码能够访问这些区域并接受相应的访存检查。但在当前 Tock checkout 中，没有找到 `object_born/died/realloc` 一类逐对象 allocator 通知，也没有用 `[[pool]]` 表示 allocator 管理区的配置。因此目前能确认的是固定区域/地址布局建模，不能据此声称 Tock heap、process allocator 或 grant region 已按每次分配/释放进行对象生命周期跟踪。
+
+当前芯片适配还在 Miri 配置下短路 pending IRQ 和 sleep 路径。这里的描述限定于本页引用的 Tock commit；后续若加入 heap、process memory growth 或 grant allocator hooks，应更新本文并补充对应生命周期测例。
+
+## 总结
+
+r[kernel-allocation.summary]
+
+KMiri 的通用思路是把 allocator 看作黑盒保留原样，在分配边界将内核对象生命周期同步给 Miri。三种内核的差异主要在于 allocator backing 和 hook 的粒度：
+
+| 内核 | backing 建模 | 对象分配生命周期 | realloc |
+| --- | --- | --- | --- |
+| Asterinas | 物理页状态 + 页表地址翻译 | GlobalAlloc 按实际 `Layout` 通知 | 当前接入未展示专门的 allocator realloc hook |
+| BlueOS | 无 MMU DRAM `[[pool]]` | allocator hooks 按实际 block 通知 | 有 begin/end 通知 |
+| Tock | 固定 `[[kalloc]]` 地址区域 | 当前未发现逐对象 hook | 当前未发现 KMiri realloc hook |
+
+因此，固定内存区解决的是“地址落在哪里、可访问范围多大”；对象 born/died 通知解决的是“某次分配什么时候开始、什么时候结束”。后者是让 KMiri 检测 allocator 复用后 UAF 等错误的关键。
+
+## 源代码
+
+r[kernel-allocation.sources]
+
+[Asterinas OSTD GlobalAlloc][asterinas-heap]、[Asterinas heap shim 声明][asterinas-shims]、[Asterinas 物理页 allocator 通知][asterinas-frames]、[KMiri 对象生命周期实现][kmiri-object]、[KMiri 页状态与地址映射][kmiri-physical-memory]。
+
+[BlueOS allocator 通知封装][blueos-notify]、[BlueOS allocator 调用点][blueos-allocator]、[BlueOS pool 配置][blueos-kmiri-config]。
+
+[Tock KMiri 地址配置][tock-kmiri-config]、[Tock app memory 加载路径][tock-board-main]、[Tock KMiri 芯片适配][tock-chip]。
+
+[asterinas-heap]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/heap/mod.rs
+[asterinas-shims]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/arch/miri/mod.rs
+[asterinas-frames]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/frame/allocator.rs
+[kmiri-object]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/alloc_addresses/kernel_object.rs
+[kmiri-physical-memory]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
+[blueos-notify]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/1572306ef54c46293fc03b214daf73924082c4d4/kernel/kernel/src/allocator/notify.rs
+[blueos-allocator]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/1572306ef54c46293fc03b214daf73924082c4d4/kernel/kernel/src/allocator/mod.rs
+[blueos-kmiri-config]: https://github.com/KMiri-rs/KMiri-rs/blob/a4373f95939b8f80cb8b73d80a98ffa28b79a3c2/blueos/kmiri.toml
+[tock-kmiri-config]: https://github.com/KMiri-rs/tock/blob/74e3a62bcf48eee4d4f7bb95e4f493871e4ed629/boards/qemu_rv64_virt/kmiri.toml
+[tock-board-main]: https://github.com/KMiri-rs/tock/blob/74e3a62bcf48eee4d4f7bb95e4f493871e4ed629/boards/qemu_rv64_virt/src/main.rs
+[tock-chip]: https://github.com/KMiri-rs/tock/blob/74e3a62bcf48eee4d4f7bb95e4f493871e4ed629/chips/qemu_rv64_virt_chip/src/chip.rs
