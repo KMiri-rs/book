@@ -31,3 +31,13 @@ description: Apply KMiri repository documentation conventions when creating or e
 
 - 文档需要单独列出实现源码时，统一使用标题“源代码”（例如折叠区的 `<summary>源代码</summary>`），不要混用“相关源码”“实现代码”等名称。
 - 标题不添加“一、”“二、”等序号；使用能概括内容的标题和锚点组织层次。
+
+## 提交标题
+
+提交 book 文档改动时，标题使用 `src 子目录: 改动` 格式。scope 根据文件路径确定：
+
+- `src/a.md`：用文件名作为 scope，例如 `a: xxx`。
+- `src/a/b.md`：用直接父目录作为 scope；新增文件时写成 `a: add b`。
+- `src/a/b/c.md`：用文件所在的直接父目录作为 scope，并在改动说明中标出文件名，例如 `b: xx on c`。
+
+标题简洁描述实际改动；多个文件涉及不同子目录时，选能概括主要改动的 scope。
