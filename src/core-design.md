@@ -147,7 +147,7 @@ r[core.allocation]
 
 ### 当前实现情况
 
-* 没有单独分配 / 释放通知的 typed slot 仍由 KMiri 在第一次访问时懒创建，并随整页释放清理。Asterinas OSTD slab 另外会在对象 slot 分配和释放时通知 KMiri，因此可以检查“页仍在使用、对象 slot 已回收”之后的访问。见 [Asterinas 与 KMiri 的内存分配交互](core-design/kmiri-asterinas-allocation.md)。
+* 没有单独对象生命周期通知的 typed slot 仍由 KMiri 在第一次访问时懒创建，并随整页释放清理。Asterinas OSTD 的全局堆分配器会在分配返回和释放归还前通知 KMiri，按实际 `Layout` 建立/结束 heap object allocation，因此能检查“页仍在使用、堆对象已释放”之后的访问。见 [Asterinas 内核分配建模与 BlueOS/Tock 对照](core-design/kernel-allocation.md)。
 * 跨越多页的对象，其初始化状态还没有正确继承（源码中有 FIXME）。
 
 <details>
