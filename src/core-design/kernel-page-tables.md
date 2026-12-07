@@ -4,6 +4,8 @@
 
 ## 功能清单
 
+r[kernel-page-tables.features]
+
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | 4 级页表遍历，8 字节 PTE | √ | 按 x86-64 风格页表读取各级项。 |
@@ -18,11 +20,15 @@
 
 ## 解释
 
+r[kernel-page-tables.interpretation]
+
 KMiri 的页表模拟主要用于把内核虚拟地址访问关联到伪物理内存和对应的 Miri allocation，使 Rust 抽象机能继续检查初始化、边界、借用和数据竞争。它不模拟完整 MMU，因此页表相关测试只有在不依赖缺失权限、缺页、TLB 或每 CPU 根语义时，才能据此判断行为。
 
 页状态和对象生命周期是相邻但不同的机制：物理页可记录 `Unused`、`Untyped`、`Typed` 等状态；Asterinas 还可通过 shim 同步 heap slot 生命周期。后者可让 Miri 识别 slot 释放后的悬空访问，但不意味着页表模拟增加了权限检查。
 
-## 源码
+## 源代码
+
+r[kernel-page-tables.sources]
 
 [KMiri 页表遍历实现][page-table-code]、[物理页和地址映射][physical-memory-code]、[Asterinas Miri 架构接入][asterinas-miri-arch]
 

@@ -4,6 +4,8 @@
 
 ## 功能清单
 
+r[kernel-platform-cpu.features]
+
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | 按配置生成 ACPI RSDP、FADT、MADT | √ | 描述模拟 CPU/APIC 和 I/O APIC 的必要信息，不是完整固件。 |
@@ -12,7 +14,9 @@
 | 完整 BIOS/UEFI 固件执行 | × | KMiri 不运行 firmware binary。 |
 | 任意 CPUID leaf 和完整 x86 CPU 指令集仿真 | × | 只提供内核接入需要的有限特性。 |
 
-## 源码
+## 源代码
+
+r[kernel-platform-cpu.sources]
 
 [ACPI 表生成][acpi-code]、[CPUID 模型][cpuid-code]、[x86 TSC/RDRAND intrinsic 接入][x86-intrinsics]
 

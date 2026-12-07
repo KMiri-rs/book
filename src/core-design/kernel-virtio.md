@@ -4,6 +4,8 @@ KMiri 当前通过 VirtIO MMIO v2 transport 与 split virtqueue 支持若干设�
 
 ## 功能清单
 
+r[kernel-virtio.features]
+
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | VirtIO MMIO v2 基本寄存器与配置空间 | √ | 对设备窗口做 MMIO 分派，支持基本 status/feature/queue 配置。 |
@@ -20,9 +22,13 @@ KMiri 当前通过 VirtIO MMIO v2 transport 与 split virtqueue 支持若干设�
 
 ## 对测例的含义
 
+r[kernel-virtio.test-implications]
+
 VirtIO 驱动可以按正常寄存器和 queue 路径运行，设备模型再通过 DMA 检查 kernel 与 buffer 的交互。DMA 违规可以报告为设备来源的访问；驱动使用未建模 feature 则属于 unsupported。设备响应可能即时完成，也可能在虚拟时间延迟后完成，依具体模型和配置而定。
 
-## 源码
+## 源代码
+
+r[kernel-virtio.sources]
 
 [VirtIO MMIO transport 与 split queue][virtio-mmio]、[VirtIO block][virtio-block]、[VirtIO RNG][virtio-rng]、[VirtIO GPU][virtio-gpu]、[设备总线注册][bus-code]
 

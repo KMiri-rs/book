@@ -4,7 +4,11 @@ KMiri 要检查内核分配出的对象，首先要知道内存在哪、何时�
 
 ## KMiri 如何解释内核分配
 
+r[kernel-allocation.general-model]
+
 ### 分配器照常工作，KMiri 跟踪分配边界
+
+r[kernel-allocation.allocator-boundary]
 
 KMiri 不替内核选择空闲地址，也不重写内核 allocator。内核仍运行自己的 frame allocator、slab、buddy 或其他分配器；适配层在关键边界告诉 KMiri：“这段内存现在成为一个对象”“这个对象现在归还给 allocator”。KMiri 据此为调用方创建或结束 Miri allocation，后续普通 Rust 读写仍由 Miri 检查。
 
@@ -35,6 +39,8 @@ sequenceDiagram
 
 ### 两层生命周期：后备内存与分配对象
 
+r[kernel-allocation.backing-and-object]
+
 不同内核管理 allocator backing 的方式不同，但通常都要区分以下两层：
 
 | 层次 | 含义 | KMiri 可检查的内容 |
@@ -46,6 +52,8 @@ Asterinas 通过 page shim 跟踪物理页，再通过 heap object shim 跟踪�
 
 ### 对象生命周期通知的作用
 
+r[kernel-allocation.lifecycle-notifications]
+
 - **分配时：** KMiri 按实际分配大小与对齐建立 Miri allocation，并把具有相应 provenance 的指针交给内核 allocator 适配层，再由它返回给 Rust 调用方。
 - **释放时：** KMiri 结束对象 allocation。旧指针之后的访问可以被报告为 dangling/use-after-free；错误的释放布局也可在支持 layout-aware free 的路径上诊断。
 - **复用时：** 同一地址再次分配代表新的对象生命周期。allocator 管理空闲链表等元数据时，需要使用 KMiri 返回的 allocator-side 地址指针，而不能通过已经结束的对象继续访问。
@@ -55,7 +63,11 @@ Asterinas 通过 page shim 跟踪物理页，再通过 heap object shim 跟踪�
 
 ## 三个内核的接入特点
 
+r[kernel-allocation.kernel-adaptations]
+
 ### Asterinas：物理页和 GlobalAlloc 对象分别跟踪
+
+r[kernel-allocation.asterinas]
 
 Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在两个边界建模：
 
@@ -69,6 +81,8 @@ Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在
 **适合检查：** 物理页状态问题、heap use-after-free、错误释放布局、对象越界，以及 Miri 借用模型能识别的内存错误。具体覆盖仍取决于测试执行路径。
 
 ### BlueOS：无 MMU 的 DRAM pool 加对象通知
+
+r[kernel-allocation.blueos]
 
 BlueOS 的 KMiri 板设置 `page_table = false`，allocator 管理的 DRAM 区间在 `kmiri.toml` 中声明为 `[[pool]]`。BlueOS 的 buddy/slab allocator 继续按自己的规则分配地址，KMiri 不替 allocator 做地址选择。
 
@@ -86,6 +100,8 @@ KMiri 将 pool 作为覆盖 allocator 可管理区域的后备 allocation，再�
 
 ### Tock：固定地址内存区，不是逐对象 heap tracking
 
+r[kernel-allocation.tock]
+
 当前固定的 Tock `qemu_rv64_virt` KMiri 板同样设置 `page_table = false`。板级 `kmiri.toml` 用 `[[kalloc]]` 描述 app image（`_sapps.._eapps`）、app RAM（`_sappmem.._eappmem`）以及 UART、CLINT、VirtIO MMIO、PLIC 等地址区。启动代码通过 linker symbols 取得 app image 和 app memory，并把它们交给 `load_processes`。
 
 这为 KMiri 提供固定地址的内存 backing，让解释执行中的内核代码能够访问这些区域并接受相应的访存检查。但在当前 Tock checkout 中，没有找到 `object_born/died/realloc` 一类逐对象 allocator 通知，也没有用 `[[pool]]` 表示 allocator 管理区的配置。因此目前能确认的是固定区域/地址布局建模，不能据此声称 Tock heap、process allocator 或 grant region 已按每次分配/释放进行对象生命周期跟踪。
@@ -93,6 +109,8 @@ KMiri 将 pool 作为覆盖 allocator 可管理区域的后备 allocation，再�
 当前芯片适配还在 Miri 配置下短路 pending IRQ 和 sleep 路径。这里的描述限定于本页引用的 Tock commit；后续若加入 heap、process memory growth 或 grant allocator hooks，应更新本文并补充对应生命周期测例。
 
 ## 总结
+
+r[kernel-allocation.summary]
 
 KMiri 的通用思路是把 allocator 看作黑盒保留原样，在分配边界将内核对象生命周期同步给 Miri。三种内核的差异主要在于 allocator backing 和 hook 的粒度：
 
@@ -104,7 +122,9 @@ KMiri 的通用思路是把 allocator 看作黑盒保留原样，在分配边界
 
 因此，固定内存区解决的是“地址落在哪里、可访问范围多大”；对象 born/died 通知解决的是“某次分配什么时候开始、什么时候结束”。后者是让 KMiri 检测 allocator 复用后 UAF 等错误的关键。
 
-## 源码位置（永久链接）
+## 源代码
+
+r[kernel-allocation.sources]
 
 [Asterinas OSTD GlobalAlloc][asterinas-heap]、[Asterinas heap shim 声明][asterinas-shims]、[Asterinas 物理页 allocator 通知][asterinas-frames]、[KMiri 对象生命周期实现][kmiri-object]、[KMiri 页状态与地址映射][kmiri-physical-memory]。
 

@@ -4,6 +4,8 @@
 
 ## 功能清单
 
+r[kernel-storage.features]
+
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | VirtIO block sector read/write | √ | 512-byte sector；请求通过 VirtIO queue 和 DMA buffer 完成。 |
@@ -14,7 +16,9 @@
 | CFI 修改后写回镜像文件 | - | 模型不把运行中修改持久化到文件。 |
 | 完整磁盘控制器、文件系统或任意 flash 芯片仿真 | × | KMiri 提供设备级测试所需的指定子集，不代替 QEMU。 |
 
-## 源码
+## 源代码
+
+r[kernel-storage.sources]
 
 [VirtIO block 模型][virtio-block]、[CFI flash 模型][pflash-code]、[DMA 内存操作][dma-code]
 

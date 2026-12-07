@@ -4,6 +4,8 @@ MMIO 是 CPU 对设备寄存器的访问；DMA 是设备按物理地址读写 RA
 
 ## 功能清单
 
+r[kernel-mmio-dma.features]
+
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | 配置设备物理地址窗口并统一查找/分派 | √ | 仅注册到配置中的设备参与总线分派。 |
@@ -18,17 +20,23 @@ MMIO 是 CPU 对设备寄存器的访问；DMA 是设备按物理地址读写 RA
 
 ## MMIO 访问流程
 
+r[kernel-mmio-dma.mmio-access]
+
 CPU 的 volatile 访问经 KMiri volatile shim 检查是否命中设备；或者内核调用 `kern_miri_mmio_read/write`。命中窗口后，bus 将请求交给具体设备的 `access` 实现。窗口外的地址不会自动变成一个有完整语义的设备；之后按 RAM、伪物理内存或 floating-bus 路径处理。
 
 因此，MMIO 支持的是“明确建模的寄存器行为”，不是让任意内存映射硬件都能运行。驱动触及未建模寄存器、特性或访问形式时，应将 unsupported 与内核 UB 分开记录。
 
 ## DMA 访问流程与检查
 
+r[kernel-mmio-dma.dma-checking]
+
 设备按物理地址读写 RAM 时，DMA 模块把地址转换到 KMiri 伪物理内存中的目标分配，并通过 Miri 的 allocation 访存逻辑执行操作。设备不持有 Rust 指针；KMiri 会按需 expose 对象以便做借用检查。对可识别的 Rust allocation，设备写入只读 static、已释放对象或越界位置可以产生与普通访存一致的诊断。
 
 设备事件触发 DMA 时，操作在事件到期那一刻的活跃 CPU 解释器上下文中进行。它不模拟独立硬件 agent 与 CPU 真正并发执行，也不能据此验证 device/CPU 同时读写的完整竞态语义。未初始化 DMA 读当前不支持。
 
-## 源码
+## 源代码
+
+r[kernel-mmio-dma.sources]
 
 [KMiri 设备总线与 MMIO 分派][bus-code]、[DMA 读写与 allocation 检查][dma-code]、[volatile 访问入口][volatile-code]、[设备来源诊断][diagnostics-code]
 

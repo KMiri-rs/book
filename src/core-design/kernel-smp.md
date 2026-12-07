@@ -4,6 +4,8 @@
 
 ## 功能清单
 
+r[kernel-smp.features]
+
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | 启动多个模拟 CPU | √ | 每个 CPU 有独立解释执行上下文、CPU-local 状态和 halted 状态。 |
@@ -18,11 +20,15 @@
 
 ## 如何解释并发结果
 
+r[kernel-smp.interpreting-results]
+
 交错切换本身不建立 happens-before。只有内核代码中的同步操作能建立程序同步关系；因此锁、原子和屏障的错误使用仍可由 Miri 检查。另一方面，一次运行只覆盖实际选出的调度交错；未报错不能证明无 data race。
 
 报告 SMP 测试结果时，应注明 CPU 数、seed/rate、是否启动 AP、IPI 是否发生、目标 handler 是否执行，以及错误属于 UB、测试断言失败、unsupported 还是执行器内部错误。Asterinas 的 SMP 测试内核与完整内核覆盖需分别统计，不能由前者推断后者覆盖完整。
 
-## 源码与设计
+## 源代码
+
+r[kernel-smp.sources]
 
 [KMiri CPU 调度器][smp-scheduler]、[KMiri CPU/IRQ 状态与 IPI 队列][machine-code]、[SMP 设计说明][smp-design]
 

@@ -4,6 +4,8 @@
 
 ## 功能清单
 
+r[kernel-interrupts.features]
+
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | 每 CPU IRQ enabled、屏蔽和 pending 状态 | √ | KMiri 为模拟 CPU 维护中断状态。 |
@@ -22,11 +24,15 @@
 
 ## 解释
 
+r[kernel-interrupts.interpretation]
+
 中断模拟的主要用途是让原生内核 handler、guard、top half 等 Rust 代码在 Miri 抽象机下运行，从而检查其中的内存安全和数据竞争问题。死锁、漏发 EOI、超时等协议或活性问题可以作为诊断现象，但不能自动当作 Rust UB。
 
 注入不是穷举。某个 seed 未触发错误，只说明该配置和交错未发现问题。评估时应记录 CPU 数、seed、IRQ 向量/来源、注入策略和 handler 是否实际到达。
 
-## 源码与设计
+## 源代码
+
+r[kernel-interrupts.sources]
 
 [KMiri IRQ 调度与派发][irq-scheduler]、[KMiri I/O APIC 模型][ioapic-code]、[KMiri PLIC 模型][plic-code]、[interrupt/v2 设计与进展][interrupt-v2]
 
