@@ -7,7 +7,6 @@
 ## 设计思路：Mirch 伪 CPU 架构
 r[core.approach]
 
-
 普通 Miri 跑不了内核，根本原因是内核要直接操作硬件：建立页表，在指定的物理页上存放数据，自己切换线程的栈。在真实机器上，这些事情靠汇编和 CPU 完成；Miri 不能解释汇编，也没有“物理内存”“页表”“CPU”这些概念。
 
 Rust 内核本来就要支持多种 CPU 架构，通常把与硬件相关的代码集中在架构层（如 `arch/x86`、`arch/riscv`）。KMiri 利用了这一点：它定义了一种只存在于解释器中的伪架构 **Mirch**，内核像移植到新架构一样，为 Mirch 写一个架构层。与真实架构不同，这个架构层完全用 Rust 编写，原本要靠汇编完成的硬件操作，改为调用 KMiri 提供的接口（Shims）。
@@ -39,6 +38,8 @@ Mirch 需要替代真实硬件提供几项能力，下表也是本章其余各�
 ## 伪物理内存
 r[core.memory]
 
+### 设计
+r[core.memory.design]
 
 在普通 Miri 中，栈变量、static 和堆对象都是解释器内部的对象（`Allocation`）。它们的地址由 Miri 分配，只保证彼此不重叠，因为用户态程序不关心对象具体在哪个地址。内核则不同：它把内存看作一段按物理地址编号的页，自己决定哪一页放页表、哪一页给 slab 分配器，并且直接拿地址访问。地址没有真实含义，内核的这些操作就无从执行。
 
@@ -53,9 +54,8 @@ KMiri 主要扩展对象地址解析与创建来源：对象可以落在伪物�
 
 伪物理内存的大小、内核代码区的划分，以及内核代码区映射到的虚拟地址，都可以在配置文件中调整，以适应不同内核的地址布局。
 
-### 当前实现情况
-r[core.memory.status]
-
+### 实现
+r[core.memory.implementation]
 
 页大小固定为 4 KiB。配置可开启或关闭页表：启用时页状态由 memory map 初始化，可用 RAM 页为 `Unused`，reserved/空洞为 `NonRam`；关闭时按身份地址处理，当前不建立逐页状态表，因此没有 page-state 检查。`[[kalloc]]` 描述固定地址区域，可预载文件内容；`[[pool]]` 描述内核 allocator 管理的一段内存，KMiri 将其作为 pool backing，并可在收到对象通知时建立更内层的对象 allocation。BlueOS 使用 pool；当前 Tock 板配置主要使用 kalloc。
 
@@ -69,6 +69,8 @@ r[core.memory.status]
 ## 页状态跟踪
 r[core.page-state]
 
+### 设计
+r[core.page-state.design]
 
 真实硬件不关心一页内存是否已经分配、用来做什么，只要地址有效就允许读写。而内核中很多环境级 UB 恰恰出在这里：使用已经释放的页，把同一页同时当作两种东西用，或者把还没准备好的页当成页表。所以 KMiri 给每一页附加一个真实硬件上没有的状态，并要求内核在改变页的用途时告诉解释器。
 
@@ -87,9 +89,8 @@ r[core.page-state]
 
 Untyped 页上没有 Rust 对象，内核要用专门的接口读写它（如 `kern_miri_copy_untyped`）。复制时解释器检查两端都是 Untyped 页，并连同“哪些字节已初始化”一起复制，不会因为一次复制就把未初始化的数据当成已初始化。
 
-### 当前实现情况
-r[core.page-state.status]
-
+### 实现
+r[core.page-state.implementation]
 
 * 星绽已接入页分配、改用途和释放通知，释放页时 KMiri 会删除页上对象及初始化记录。覆盖范围取决于适配代码是否对每条内核释放路径发出通知；漏通知会让页状态与内核实际状态失去同步。
 * Untyped 页支持清零、写字节、复制；复制同时维护初始化状态，并拒绝复制带有指针 provenance 的字节。`kern_miri_read_u8_untyped` 和 `kern_miri_write_u8_untyped` 仍只有内核侧声明，没有对应解释器 shim。
@@ -107,6 +108,8 @@ r[core.page-state.status]
 ## 页表模型
 r[core.page-table]
 
+### 设计
+r[core.page-table.design]
 
 内核用页表决定一个虚拟地址对应哪个物理地址：同一个物理页可以有多个虚拟地址，映射也会随时改变。普通 Miri 只有一种地址，没有翻译这一步。如果 KMiri 不模拟页表，内核把页映射错了，或者映射到了不该映射的页，解释器都察觉不到。
 
@@ -118,8 +121,8 @@ r[core.page-table]
 
 **地址翻译。** 内核把一个整数地址当作指针使用时（例如由物理地址换算出虚拟地址再访问），KMiri 按当前根页表逐级查找，得到物理地址，再进入页状态和对象查找（见[本章开头的访问过程图](#r-core.approach)）。
 
-### 当前实现情况
-r[core.page-table.status]
+### 实现
+r[core.page-table.implementation]
 
 页表模型负责地址翻译，不是完整 MMU 仿真。当前边界如下：
 
@@ -141,6 +144,8 @@ r[core.page-table.status]
 ## 地址感知的分配
 r[core.allocation]
 
+### 设计
+r[core.allocation.design]
 
 有了伪物理内存，就必须保证 Miri 中的每个对象都确实“住”在这块内存里，对象的字节就是伪物理内存对应位置的字节。否则会出现两份数据。例如内核用 `ptr::copy` 按地址把栈上的数组复制到某个页，如果这个数组的字节实际存在 Miri 自己的存储里，伪物理内存中那个地址就是空的，复制结果就是错的。
 
@@ -154,9 +159,8 @@ r[core.allocation]
 
 **栈空间回收。** 内核代码区大小有限。普通 Miri 不关心栈变量的地址会不会被重复使用，但在 KMiri 中，如果函数返回后不回收它用过的栈地址，地址很快就会耗尽。所以 KMiri 为每个线程记录栈地址用到了哪里：调用函数时记下当前位置，函数返回或展开时恢复，同时删除该函数的栈对象。
 
-### 当前实现情况
-r[core.allocation.status]
-
+### 实现
+r[core.allocation.implementation]
 
 * 没有单独对象生命周期通知的 typed slot 仍由 KMiri 在第一次访问时懒创建，并随整页释放清理。Asterinas OSTD 的全局堆分配器会在分配返回和释放归还前通知 KMiri，按实际 `Layout` 建立/结束 heap object allocation，因此能检查“页仍在使用、堆对象已释放”之后的访问。见[内核内存分配建模](core-design/kernel-allocation.md)。
 
@@ -172,6 +176,8 @@ r[core.allocation.status]
 ## 内核线程模型
 r[core.thread]
 
+### 设计
+r[core.thread.design]
 
 普通 Miri 也支持多线程，但线程是通过模拟 pthread 这类操作系统接口创建的。内核没有这些接口，因为它自己就是实现线程的一方：自己分配栈、保存上下文，由调度器决定下一个运行哪个任务。其中上下文切换通常用汇编写成，Miri 无法执行。
 
@@ -186,8 +192,8 @@ KMiri 让内核在两个时刻通知解释器，调度决策仍然完全由内�
 
 **栈。** 每个线程有独立的栈地址范围。内核通常自己为任务分配栈页，这时直接把范围告诉 KMiri；内核不提供时，由 KMiri 在内核代码区中分配。函数的局部变量仍由 Miri 按 MIR 创建，只是地址落在该线程的栈范围内（回收方式见[栈空间回收](#r-core.allocation)）。KMiri 不模拟汇编层面的栈帧布局。
 
-### 当前实现情况
-r[core.thread.status]
+### 实现
+r[core.thread.implementation]
 
 星绽已接入任务创建、普通切换与退出时的 `miri_switch_to_after_return`。KMiri 以栈范围识别内核线程；线程栈被释放或复用后再切回该线程会报告 UB。任务调度策略和任务生命周期仍由内核控制，KMiri 不替内核实现调度器。当前 Tock 适配没有接入内核线程切换；BlueOS 适配也没有接入这组线程接口。
 
@@ -202,6 +208,8 @@ r[core.thread.status]
 ## SMP 与 CPU-Local
 r[core.smp]
 
+### 设计
+r[core.smp.design]
 
 KMiri 模拟多个 CPU，有两个原因：一是内核本身有大量多核相关的逻辑和 CPU-local 数据，没有 CPU 就运行不起来；二是多个 CPU 交错执行，是让数据竞争等并发错误暴露出来的主要途径。
 
@@ -215,15 +223,13 @@ CPU 间的随机切换由配置项 `[smp].seed` 决定。固定内核版本、�
 
 **CPU-local 数据。** 内核通常把 CPU-local 变量放进 `.cpu_local` 段，每个 CPU 一份副本，段的位置在链接时才确定。而 Miri 在链接之前就开始解释执行，不知道这个段在哪里。所以 KMiri 在内核代码区中预留了一块 CPU-local 区域，遇到要放进 `.cpu_local` 段的 static，就把它放在这块区域。真实架构用一个寄存器保存当前 CPU 的 CPU-local 基地址，Mirch 用 `kern_miri_set_cpu_local_base` / `kern_miri_get_cpu_local_base` 代替它。
 
-### 当前实现情况
-r[core.smp.status]
-
+### 实现
+r[core.smp.implementation]
 
 星绽已接入多个 CPU 启动、CPU 编号查询及 CPU-local 区域复制；CPU 数量可配置，默认 1。BlueOS 的 KMiri 配置可运行双 CPU，但其覆盖范围受该内核适配分支和内核代码路径限制。当前 Tock 配置按单核运行。设计、检测结果和局限见[多核并发检测的整体设计与进展](smp/design.md)。
 
 ## Shims API 设计
 r[core.shims]
-
 
 前面各节中，内核在关键时刻告诉 KMiri 发生了什么，靠的都是 Shims。Shims 是一组由解释器直接实现的函数：内核像调用普通 `extern` 函数一样调用它们，KMiri 不去解释函数体，而是更新自己的状态。
 
@@ -275,9 +281,8 @@ r[core.shims.errors]
 
 出现 panic 是因为 KMiri 还没把所有参数检查做成正式的错误报告，一部分仍用断言实现。如何阅读具体的报错，见[检查能力与错误模型](checking-and-error-model.md)。
 
-### 当前实现情况
-r[core.shims.status]
-
+### 实现
+r[core.shims.implementation]
 
 星绽仍声明 `kern_miri_read_u8_untyped` 和 `kern_miri_write_u8_untyped`，但解释器未实现这两个接口。`kern_miri_copy` 已由解释器实现并用于星绽内存复制路径。解释器还实现 IRQ 控制、IRQ source、IPI、MMIO 和端口读写；定时器和设备事件由配置驱动的虚拟时钟与设备模型推进。覆盖范围受已实现的设备种类和配置约束，并非完整模拟真实中断控制器或所有设备。
 
