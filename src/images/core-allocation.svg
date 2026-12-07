@@ -1,24 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 350" width="860" height="350" role="img" aria-labelledby="t d" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="15" fill="#222">
-<title id="t">KMiri 中对象的两种来源</title>
-<desc id="d">上半部分：一个 slot 大小为 512 字节的 Typed(Slab) 页被分成 8 个 slot，只有被访问过的 slot 才创建对应的 Miri 对象，地址就是 slot 的物理地址。下半部分：Miri 创建的栈变量和 static 在第一次需要具体地址时，连同字节、初始化状态和指针来源一起搬入内核代码区中的对应位置。</desc>
-<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#444"/></marker></defs><rect width="100%" height="100%" fill="#fff"/>
-<text x="20" y="28" font-weight="bold">内核管理的页：访问到哪个 slot，才创建哪个对象</text>
-<text x="20" y="54" font-size="13" fill="#555">Typed(Slab) 页，slot 大小 512 B</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1080 440" width="1080" height="440" role="img" aria-labelledby="t d" font-family="'Microsoft YaHei','PingFang SC','Noto Sans CJK SC','Source Han Sans SC',sans-serif" font-size="15" fill="#222">
+<title id="t">KMiri 的对象创建与生命周期</title>
+<desc id="d">KMiri 管理的对象主要有两类。Typed 页中没有显式对象生命周期通知的 slot，在首次访问时按 slot 地址懒创建 Miri 对象；适配器可以用 object_born 和 object_died 通知独立对象的分配与释放，在 backing 页仍分配时也能结束单个堆对象。Miri 创建的栈和 static 对象在需要具体地址时搬到内核代码区，并保留初始化状态和指针来源。</desc>
+<defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#444"/></marker></defs><rect width="100%" height="100%" fill="#fff"/>
+<text x="24" y="30" font-weight="bold" font-size="17">内核管理的页：按需创建 slot 对象，或显式跟踪对象生命周期</text>
 <g stroke="#555" stroke-width="1.5">
-<rect x="20" y="62" width="600" height="46" fill="#fff"/>
-<rect x="170" y="62" width="75" height="46" fill="#dde8f4"/>
-<rect x="120" y="150" width="175" height="46" rx="8" fill="#dde8f4"/>
-<rect x="20" y="262" width="230" height="64" rx="8" fill="#fbe3d6"/>
-<rect x="560" y="262" width="280" height="64" rx="8" fill="#ece6f5"/>
+<rect x="20" y="50" width="455" height="205" rx="10" fill="#f8fafc"/>
+<rect x="500" y="50" width="550" height="205" rx="10" fill="#f8fafc"/>
+<rect x="165" y="112" width="285" height="42" fill="#fff"/>
+<rect x="220" y="112" width="70" height="42" fill="#dde8f4"/>
+<rect x="220" y="180" width="170" height="46" rx="8" fill="#dde8f4"/>
+<rect x="525" y="128" width="105" height="62" rx="8" fill="#fbe3d6"/>
+<rect x="665" y="128" width="115" height="62" rx="8" fill="#fff4cc"/>
+<rect x="815" y="128" width="100" height="62" rx="8" fill="#e2efda"/>
+<rect x="950" y="128" width="85" height="62" rx="8" fill="#fde2e2"/>
 </g>
-<g stroke="#999" stroke-width="1" stroke-dasharray="4 3"><line x1="95" y1="62" x2="95" y2="108"/><line x1="245" y1="62" x2="245" y2="108"/><line x1="320" y1="62" x2="320" y2="108"/><line x1="395" y1="62" x2="395" y2="108"/><line x1="470" y1="62" x2="470" y2="108"/><line x1="545" y1="62" x2="545" y2="108"/></g>
-<line x1="170" y1="62" x2="170" y2="108" stroke="#555" stroke-width="1.5"/>
-<g text-anchor="middle"><text x="207" y="90" font-size="13">slot 2</text><text x="207" y="178">Miri 对象（512 B）</text>
-<text x="135" y="290" font-weight="bold">栈变量 / static</text><text x="135" y="312" font-size="13" fill="#555">由 Miri 按原有方式创建</text>
-<text x="700" y="290" font-weight="bold">内核代码区中的对应位置</text><text x="700" y="312" font-size="13" fill="#555">伪物理内存</text>
-<text x="405" y="284" font-size="13" fill="#555">第一次需要具体地址时搬入：</text><text x="405" y="304" font-size="13" fill="#555">字节 + 初始化状态 + 指针来源</text>
+<g stroke="#999" stroke-width="1" stroke-dasharray="4 3"><line x1="195" y1="112" x2="195" y2="154"/><line x1="290" y1="112" x2="290" y2="154"/><line x1="325" y1="112" x2="325" y2="154"/><line x1="360" y1="112" x2="360" y2="154"/><line x1="395" y1="112" x2="395" y2="154"/><line x1="430" y1="112" x2="430" y2="154"/></g>
+<g text-anchor="middle">
+<text x="247" y="80" font-weight="bold">无对象生命周期通知的 Typed slot</text><text x="247" y="100" font-size="13" fill="#555">首次访问时才建立 Miri object</text>
+<text x="255" y="138" font-size="13">slot 2</text><text x="305" y="208">Miri 对象</text><text x="305" y="226" font-size="12" fill="#555">地址 = slot 地址</text>
+<text x="775" y="80" font-weight="bold">有对象生命周期通知的分配器</text><text x="775" y="101" font-size="13" fill="#555">页可以继续占用，单个对象可独立结束</text>
+<text x="577" y="153">分配器</text><text x="577" y="174" font-size="11" fill="#555">交出对象</text>
+<text x="722" y="153" font-family="monospace" font-size="12">object_born</text><text x="722" y="174" font-size="11" fill="#555">建立对象</text>
+<text x="865" y="153">Miri 对象</text><text x="865" y="174" font-size="11" fill="#555">接受检查</text>
+<text x="992" y="153" font-family="monospace" font-size="11">object_died</text><text x="992" y="174" font-size="10" fill="#555">释放前结束</text>
 </g>
-<g stroke="#444" stroke-width="1.5" fill="none" marker-end="url(#a)"><line x1="207" y1="108" x2="207" y2="148"/><line x1="250" y1="315" x2="558" y2="315"/></g>
-<g font-size="13" fill="#555"><text x="635" y="80">其余 slot 尚未被访问，</text><text x="635" y="100">还没有对应的对象</text><text x="310" y="170">地址 = slot 的物理地址，</text><text x="310" y="190">之后的访问都经过 Miri 检查</text></g>
-<text x="20" y="246" font-weight="bold">栈变量和 static：第一次需要地址时搬入伪物理内存</text>
+<g stroke="#444" stroke-width="1.5" fill="none" marker-end="url(#a)"><line x1="255" y1="154" x2="255" y2="178"/><line x1="630" y1="159" x2="663" y2="159"/><line x1="780" y1="159" x2="813" y2="159"/><line x1="915" y1="159" x2="948" y2="159"/></g>
+<text x="20" y="290" font-weight="bold" font-size="17">Miri 创建的对象：第一次需要具体地址时搬到内核代码区</text>
+<g stroke="#555" stroke-width="1.5"><rect x="25" y="320" width="250" height="72" rx="8" fill="#fbe3d6"/><rect x="700" y="320" width="275" height="72" rx="8" fill="#ece6f5"/></g>
+<g text-anchor="middle"><text x="150" y="350" font-weight="bold">栈变量 / static</text><text x="150" y="374" font-size="13" fill="#555">由 Miri 按原有方式创建</text><text x="838" y="350" font-weight="bold">内核代码区的对应地址</text><text x="838" y="374" font-size="13" fill="#555">伪物理 backing</text></g>
+<text x="488" y="347" text-anchor="middle" font-size="13" fill="#555">搬迁时保留</text><text x="488" y="369" text-anchor="middle" font-size="13" fill="#555">字节 · 初始化状态 · 指针来源</text>
+<line x1="275" y1="356" x2="696" y2="356" stroke="#444" stroke-width="1.5" fill="none" marker-end="url(#a)"/>
 </svg>

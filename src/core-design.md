@@ -151,7 +151,7 @@ r[core.allocation.design]
 
 对象有两个来源，处理方式不同：
 
-![KMiri 中对象的两种来源](images/core-allocation.svg)
+![KMiri 中对象的创建与生命周期](images/core-allocation.svg)
 
 **内核在页上创建的对象。** 内核把页改为 Typed 时已经给出了 slot 大小。KMiri 通常不会立即为每个 slot 创建对象，而是在某个 slot 第一次被访问时，才创建一个与 slot 同样大小的 Miri 对象，地址就是该 slot 的物理地址。对由内核分配器单独管理生命周期的对象，适配层也可以在 slot 分配和释放时通知 KMiri，建立和结束对应的 Miri allocation；Asterinas slab 已使用这组接口。页被释放时，页上的剩余对象映射一起清理。
 
@@ -215,7 +215,7 @@ KMiri 模拟多个 CPU，有两个原因：一是内核本身有大量多核相�
 
 **怎样产生并发的执行顺序。** 每个 CPU 同时绑定一个活动线程；同一 CPU 上的线程由内核调度器切换。KMiri 在每个 MIR 基本块结束处，以 `[smp].switch_rate` 的概率选择另一个可运行 CPU 继续执行。执行由单个 Miri 引擎串行推进，这种调度是可复现的随机采样，不是真实并行，也不穷举所有交错。Miri 的数据竞争检查可在实际探索到的交错中发现竞争。
 
-![普通 Miri 与 KMiri 的并发执行顺序](images/core-smp.svg)
+![普通 Miri 与 KMiri 的线程调度模型](images/core-smp.svg)
 
 CPU 间的随机切换由配置项 `[smp].seed` 决定。固定内核版本、配置和 seed，就能复现同一条执行路径。
 

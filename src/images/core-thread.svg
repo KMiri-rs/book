@@ -3,7 +3,7 @@
 <desc id="d">内核创建任务 T 时调用 miri_create_new_thread，KMiri 新建 Miri 线程并记录任务、入口和栈。内核调度器选出下一个任务 T 后调用 miri_switch_to，KMiri 在当前语句结束后切换到 T 的线程，T 的代码开始运行。调度决策始终由内核做出。</desc>
 <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#444"/></marker></defs><rect width="100%" height="100%" fill="#fff"/>
 <rect x="10" y="30" width="840" height="100" rx="8" fill="#f4f8fc" stroke="#c8d6e8"/>
-<rect x="10" y="180" width="840" height="100" rx="8" fill="#f6f3fb" stroke="#d8cfe8"/>
+<rect x="10" y="180" width="840" height="120" rx="8" fill="#f6f3fb" stroke="#d8cfe8"/>
 <g font-weight="bold" text-anchor="middle"><text x="80" y="76">内核</text><text x="80" y="226">KMiri</text></g>
 <g font-size="12" fill="#555" text-anchor="middle"><text x="80" y="98">被解释执行的代码</text><text x="80" y="248">解释器状态</text></g>
 <g stroke="#555" stroke-width="1.5">
@@ -17,4 +17,5 @@
 </g>
 <g stroke="#444" stroke-width="1.5" fill="none" marker-end="url(#a)"><line x1="260" y1="105" x2="260" y2="198"/><line x1="515" y1="105" x2="515" y2="198"/><line x1="620" y1="225" x2="740" y2="108"/></g>
 <g font-family="monospace" font-size="12" fill="#555"><text x="268" y="158">miri_create_new_thread</text><text x="523" y="158">miri_switch_to</text></g>
+<text x="520" y="282" text-anchor="middle" font-size="11" fill="#666">退出任务：miri_switch_to_after_return</text>
 </svg>
