@@ -2,7 +2,7 @@
 
 KMiri 要检查内核分配出的对象，首先要知道内存在哪、何时交给调用方、何时归还 allocator。本文分两部分说明：先介绍通用建模思路，再说明 Asterinas、BlueOS 和 Tock 各自采用的接入方式。
 
-## 一、KMiri 如何解释内核分配
+## KMiri 如何解释内核分配
 
 ### 分配器照常工作，KMiri 跟踪分配边界
 
@@ -53,7 +53,7 @@ Asterinas 通过 page shim 跟踪物理页，再通过 heap object shim 跟踪�
 
 具体能否报告 UB 仍取决于测例是否执行到了相关分配、释放和失效访问，也取决于当前启用的 Miri 借用模型。固定地址 backing 本身不能替代对象生命周期通知。
 
-## 二、三个内核的接入特点
+## 三个内核的接入特点
 
 ### Asterinas：物理页和 GlobalAlloc 对象分别跟踪
 
