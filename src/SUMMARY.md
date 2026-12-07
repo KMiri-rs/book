@@ -3,6 +3,7 @@
 - [KMiri](./index.md)
 - [引言](./intro.md)
 - [路线图](./roadmap.md)
+  - [内核机制支持与测例/UB 汇总（2026-12-07）](./roadmap/2026-12-07.md)
 - [中断设计]()
   - [v2: 整体设计与进展](./interrupt/v2.md)
   - [v1: IRQ timer 和 deadlock 检测](./interrupt/v1.md)
