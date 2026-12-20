@@ -27,7 +27,7 @@ Mirch 需要替代真实硬件提供几项能力，下表也是本章其余各�
 | 创建线程并在线程间切换 | 只认识 pthread 这类用户态接口 | [内核线程模型](#r-core.thread)：内核通知创建与切换 |
 | 在多个 CPU 上运行、使用 CPU-local 数据 | 没有 CPU 的概念 | [SMP 与 CPU-Local](#r-core.smp)：模拟多个 CPU |
 
-内核需要通知 KMiri 的全部接口汇总在 [Shims API](#r-core.shims) 一节。
+内核调用的全部接口、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)。
 
 这些设计合在一起，决定了内核用一个地址访问内存时会发生什么：
 
@@ -235,65 +235,7 @@ r[core.shims]
 
 需要内核主动通知，是因为这些信息不在 Rust 代码的语义里：一页分给了谁、现在用来存什么、当前的根页表是哪张、下一个运行哪个任务。在真实机器上，它们要么只存在于内核自己的数据结构中，要么写在 CPU 寄存器里，解释器无从推断。KMiri 尽量只对这类事件要求通知，其余逻辑仍由内核原有代码完成（见[设计目标与原则](goals-and-principles.md)）。
 
-不同内核用到的接口不同。星绽接入页、页表、对象、线程、CPU-local、IRQ 与 MMIO 等接口；BlueOS 使用 pool 与对象生命周期通知，并可启用 SMP 配置；Tock 主要依赖固定地址配置，页表和内核线程切换未接入。具体能力以各自适配分支为准。
-
-### 接口一览
-r[core.shims.overview]
-
-| 分组 | 接口 | 内核何时调用 | KMiri 做什么 |
-| --- | --- | --- | --- |
-| 页管理 | `kern_miri_alloc_pages` | 页分配器分出页时 | Unused → Untyped |
-| | `kern_miri_retype_pages` | 把页用作 slab、页表、栈等 | Untyped → Typed，记录 slot 大小 |
-| | `kern_miri_dealloc_pages` | 页还给页分配器时 | 变回 Unused，删除页上的对象 |
-| 内核对象 | `kern_miri_object_born`、`kern_miri_object_died`、`kern_miri_object_died_layout` | 分配器交出对象或回收对象时 | 建立或结束指定地址与布局的 Miri allocation |
-| 对象重分配 | `kern_miri_object_realloc_begin`、`kern_miri_object_realloc_end` | realloc 前后 | 维持旧对象结束、新对象建立及复制关系 |
-| 原始字节操作 | `kern_miri_zero`、`kern_miri_write_bytes` | 按页清零，或写入一段字节 | 写入字节，并记录这些字节已初始化 |
-| | `kern_miri_copy_untyped` | 在 Untyped 页之间复制 | 复制字节和初始化状态 |
-| | `kern_miri_copy` | 内核复制路径需要显式同步 KMiri 对象视图时 | 执行带对象语义的内核复制 |
-| 页表 | `kern_miri_set_root_page_table`、`kern_miri_get_root_page_table` | 切换或读取当前页表 | 更新或返回根页表地址 |
-| 线程 | `miri_create_new_thread` | 创建任务 | 新建 Miri 线程 |
-| | `miri_switch_to` | 调度器切换任务 | 切换正在执行的线程 |
-| CPU | `kern_miri_start_cpu`、`kern_miri_cpu_count`、`kern_miri_current_cpu` | 启动 CPU 或查询 CPU 状态 | 创建 CPU 初始线程并维护当前 CPU 上下文 |
-| | `kern_miri_set_cpu_local_base`、`kern_miri_get_cpu_local_base`、`kern_miri_get_cpu_local_va` | 访问 CPU-local 数据 | 记录或返回 CPU-local 地址 |
-| 中断 | `kern_miri_irq_disable`、`kern_miri_irq_enable`、`kern_miri_irq_is_enabled` | 保存、屏蔽或恢复本地中断状态 | 维护每 CPU 的中断使能状态 |
-| | `kern_miri_register_irq_entry`、`kern_miri_irq_source_set_enabled`、`kern_miri_send_ipi` | 注册入口、控制中断源或发送核间中断 | 向解释器事件队列登记和投递 IRQ/IPI |
-| 设备寄存器 | `kern_miri_mmio_read/write`、`kern_miri_port_read/write` | 访问 MMIO 或端口 I/O | 按配置的设备模型读取或更新寄存器状态 |
-| 设备与时间 | 配置中的 IRQ tick、CLINT、virtio-mmio 等 | 推进时钟、触发定时器或完成设备请求 | 在解释器执行期间推进虚拟时间并按事件模型注入中断；具体覆盖见[中断设计](interrupt/v2.md) |
-
-### 内核要遵守的约定
-r[core.shims.contracts]
-
-* 页按“分配 → 改用途 → 释放”的顺序使用，与[页状态图](#r-core.page-state)一致：不能重复分配同一页，不能对未分配的页改用途。
-* 页接口的参数是页对齐的物理地址和页数；改用途时，slot 大小必须能整除页大小。
-* 切换任务时，目标任务必须已经通过 `miri_create_new_thread` 登记。
-* 页的生命周期变化时必须调用对应接口。KMiri 只看得到被通知的变化，漏掉一次通知不会当场报错，而是让 KMiri 的记录与内核的实际状态不再一致，导致之后漏报或误报。
-
-### 出错时的三种结果
-r[core.shims.errors]
-
-接口被误用或检查不通过时，可能出现三种结果。它们的含义不同，排查方向也不同：
-
-| 结果 | 典型原因 | 应该怀疑谁 |
-| --- | --- | --- |
-| 报告 UB | 页状态不符，复制涉及非 Untyped 页，访问找不到对象 | 通常是内核的错误，也可能是适配时漏了通知 |
-| 中止执行 | 切换到未登记的任务 | 多半是适配代码有误 |
-| 解释器 panic | 部分非法参数，或解释器内部记录缺失（如 [KMiri#261](https://github.com/KMiri-rs/KMiri/issues/261)） | 先当作 KMiri 自身的问题排查 |
-
-出现 panic 是因为 KMiri 还没把所有参数检查做成正式的错误报告，一部分仍用断言实现。如何阅读具体的报错，见[检查能力与错误模型](checking-and-error-model.md)。
-
-### 实现
-r[core.shims.implementation]
-
-星绽仍声明 `kern_miri_read_u8_untyped` 和 `kern_miri_write_u8_untyped`，但解释器未实现这两个接口。`kern_miri_copy` 已由解释器实现并用于星绽内存复制路径。解释器还实现 IRQ 控制、IRQ source、IPI、MMIO 和端口读写；定时器和设备事件由配置驱动的虚拟时钟与设备模型推进。覆盖范围受已实现的设备种类和配置约束，并非完整模拟真实中断控制器或所有设备。
-
-<details>
-<summary>源代码</summary>
-
-* [解释器中的 Shims 分派][src31]
-* [星绽中的接口声明][src32]、[`kern_miri_copy` 的调用处][src33]
-* [清零中的断言][src34]
-
-</details>
+接口的全集和各内核的用法见[内核接口](core-design/kernel-interface.md)。本章写于接口统一之前（KMiri `adf3e0f`），文中提到的 `kern_miri_retype_pages`、`kern_miri_zero`、`kern_miri_write_bytes`、`kern_miri_copy_untyped`、`kern_miri_cpu_count`、`kern_miri_set_cpu_local_base`、`kern_miri_get_cpu_local_base`、`kern_miri_get_cpu_local_va`、`kern_miri_send_ipi`、`kern_miri_mmio_read/write`、`miri_create_new_thread`、`miri_switch_to` 都已删除或改名，页状态也不再按 slot 大小区分；以内核接口一章为准。
 
 <!-- Permanent source links pinned to the checked-out KMiri and Asterinas commits. -->
 [src1]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
@@ -326,10 +268,6 @@ r[core.shims.implementation]
 [src28]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/concurrency/thread.rs
 [src29]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/task/scheduler/mod.rs
 [src30]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/task/processor.rs
-[src31]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/shims/foreign_items.rs
-[src32]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/arch/miri/mod.rs
-[src33]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/io/copy.rs
-[src34]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/shims/foreign_items.rs
 [phys-config]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/config_toml.rs
 [toml-config]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/config_toml.rs
 [physical-memory]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs

@@ -15,6 +15,7 @@
 - [系统总览](./overview.md)
 - [设计目标与原则](./goals-and-principles.md)
 - [核心设计](./core-design.md)
+  - [内核接口](./core-design/kernel-interface.md)
   - [内核内存分配建模](./core-design/kernel-allocation.md)
   - [页表与地址翻译模拟](./core-design/kernel-page-tables.md)
   - [中断模拟](./core-design/kernel-interrupts.md)
