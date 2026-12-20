@@ -1,8 +1,8 @@
 # 核心设计
 
-本章说明 KMiri 怎样让 Miri 理解内核管理的内存和执行过程。Miri 解释执行 Rust MIR，检查执行路径上的未定义行为；它原本面向普通用户态程序（见[引言](intro.md#r-intro.background)），并不自带物理内存、MMU、内核线程或设备模型。KMiri 通过 Mirch 伪架构、地址/对象映射以及一组内核通知接口补上这些语义。
+本章说明 KMiri 怎样让 Miri 理解内核管理的内存和执行过程。Miri 解释执行 Rust MIR，检查执行路径上的未定义行为；它原本面向普通用户态程序（见[引言](intro.md#r-intro.background)），并不自带物理内存、MMU、内核线程或设备模型。KMiri 通过 Mirch 伪架构、地址/对象映射以及一组内核接口补上这些语义。
 
-接口与实现现状以 KMiri commit `adf3e0f9ad90c0fa051d63790d0e2de65526bd24` 为准；星绽接口以 `f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b` 为准。三种内核的接入并不等同：星绽有页表、页状态和堆对象生命周期通知；BlueOS 的 KMiri 板关闭页表，以 pool 和对象通知建模 allocator；当前 Tock 板主要使用固定地址区域配置。下文说明的是模型提供的语义，不等于完整硬件仿真。
+实现现状以 KMiri commit [`46313bf`][kmiri] 为准，四个内核的提交号见[内核接口](core-design/kernel-interface.md)。四个内核用到的机制不一样多：星绽和 DragonOS 开页表、有页帧层、能跑多核；Tock 和 BlueOS 的配置关掉页表（`page_table = false`），没有页帧层，分配器管理的内存由机器描述里的 `[[pool]]` 给出，BlueOS 配两个 CPU，Tock 单核。下文说明的是模型提供的语义，不等于完整硬件仿真。
 
 ## 设计思路：Mirch 伪 CPU 架构
 r[core.approach]
@@ -13,27 +13,23 @@ Rust 内核本来就要支持多种 CPU 架构，通常把与硬件相关的代�
 
 ![内核在真实硬件上与在 KMiri 中运行的分层对照](images/core-layers.svg)
 
-这样一来，架构层以外的内核代码（内存管理、页表管理、调度器等）尽量保持原样，并在 Miri 中解释执行。需要替换或接入的部分主要是无法由 Miri 执行的汇编、CPU 状态和硬件事件。星绽有较完整的 Mirch 架构层；BlueOS 和 Tock 的适配范围及入口不同，不能据此假设它们已有相同的页表、线程或并发覆盖，见[适配路线图](overview.md#r-overview.adaptation)。
+这样一来，架构层以外的内核代码（内存管理、页表管理、调度器等）尽量保持原样，并在 Miri 中解释执行。需要替换或接入的部分主要是无法由 Miri 执行的汇编、CPU 状态和硬件事件。四个内核按同一条[移植规范](core-design/kernel-interface.md#r-iface.porting)接入：一处切换点选中这个架构层（星绽叫 `arch/miri`，其余三个叫 `arch/kmiri`），架构层用 KMiri 的原语实现内核自己的 arch 接口，再在分配器边界和 DMA 交出、收回处插通知。各内核的适配进度见[适配路线图](overview.md#r-overview.adaptation)。
 
 Mirch 需要替代真实硬件提供几项能力，下表也是本章其余各节的顺序：
 
 | 内核要做的事 | 普通 Miri 缺什么 | KMiri 的设计 |
 | --- | --- | --- |
 | 按物理地址管理内存 | 对象地址由解释器随意分配，没有“物理内存” | [伪物理内存](#r-core.memory)：预留一块内存作为物理内存 |
-| 分配页、决定页的用途、回收页 | 不知道一页现在能不能用、用来存什么 | [页状态跟踪](#r-core.page-state)：为每页记录状态，由内核通知变化 |
+| 分配页、决定页的用途、回收页 | 不知道一页现在能不能用、用来存什么 | [页状态跟踪](#r-core.page-state)：为每个页帧记录状态，由内核通知变化 |
 | 用页表把虚拟地址映射到物理地址 | 只有一种地址，没有翻译这一步 | [页表模型](#r-core.page-table)：按内核设置的页表翻译地址 |
-| 在自己管理的页上创建对象 | 对象只能由 Rust 运行时创建 | [地址感知的分配](#r-core.allocation)：在页上按需创建 Miri 对象 |
+| 在自己管理的内存上创建对象 | 对象只能由 Rust 运行时创建 | [地址感知的分配](#r-core.allocation)：把内核交出的块和对象变成落在指定地址的 Miri 分配 |
 | 注入中断并运行设备/定时器路径 | 没有内核 IRQ、虚拟时间或设备寄存器语义 | 受限的 IRQ、虚拟时钟和设备模型；详见[中断设计](interrupt/v2.md)、[SMP 设计](smp/design.md)及[机制支持清单](roadmap/2026-12-07.md) |
 | 创建线程并在线程间切换 | 只认识 pthread 这类用户态接口 | [内核线程模型](#r-core.thread)：内核通知创建与切换 |
 | 在多个 CPU 上运行、使用 CPU-local 数据 | 没有 CPU 的概念 | [SMP 与 CPU-Local](#r-core.smp)：模拟多个 CPU |
 
 内核调用的全部接口、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)。
 
-这些设计合在一起，决定了内核用一个地址访问内存时会发生什么：
-
-![KMiri 中一次内存访问的处理过程](images/core-access-path.svg)
-
-有页表的配置中，KMiri 先按当前模拟页表把虚拟地址翻译为物理地址；无页表配置按身份地址处理。之后按地址查找活跃对象、typed-page slot、`[[kalloc]]` 区域或 `[[pool]]` backing，并让合法 Rust 对象访问继续接受 Miri 检查。未分配页、非 RAM 区域、对象已释放和设备窗口分别走不同诊断路径；并非所有未映射访问都会模拟成硬件 page fault。根页表、页状态和对象生命周期由内核及配置提供。
+这些设计合在一起，决定了内核用一个地址访问内存时会发生什么。有页表的配置中，KMiri 先按执行这次访问的 CPU 的根页表把虚拟地址翻译为物理地址，配置了 `[tlb]` 时先查这个 CPU 的快表；无页表配置按身份地址处理。之后按物理地址找到所在的 Miri 分配：内核声明的对象或块、`[[kalloc]]` 区域、`[[pool]]`，或者解释器自己的对象（栈变量、static、启动页表）。找到分配后，访问照常接受 Miri 的全部检查。没分配的页帧、非 RAM 区域、已释放的对象和设备窗口各走不同的诊断路径。普通访问查不到映射时报成悬空访问，不模拟成缺页异常交给内核；只有带 `fault` 参数的整块内存操作会在缺页处停下，把缺页交回内核（见[整块内存操作](core-design/kernel-interface.md#r-iface.primitives.bulk)）。根页表、页帧状态和对象生命周期由内核及配置提供。
 
 ## 伪物理内存
 r[core.memory]
@@ -45,19 +41,19 @@ r[core.memory.design]
 
 所以 KMiri 在解释器里预留一块连续 backing，作为内核看到的伪物理内存，物理地址就是这块 backing 的偏移。memory map 还会标出可用 RAM 与 reserved/non-RAM 区域。整体可理解为两个主要区域（下图右侧）：
 
-* **内核代码区**：容纳启动页表、内核 static、CPU-local 副本及模拟线程栈等解释器对象，并映射到配置的内核虚拟地址范围。
+* **内核代码区**：容纳启动页表、内核 static、CPU-local 段及解释器分配的线程栈等解释器对象，并映射到配置的内核虚拟地址范围。
 * **物理地址 backing**：保存页分配器管理的页、固定地址 `[[kalloc]]` 区域和 `[[pool]]` allocator 区域；其中 reserved/non-RAM 范围由 memory map 标出。
 
 ![普通 Miri 与 KMiri 的内存与地址对比](images/core-memory.svg)
 
-KMiri 主要扩展对象地址解析与创建来源：对象可以落在伪物理内存的指定地址；内核也可以通过页/对象 shim 声明 allocator 生命周期。Miri 仍负责对象内存访问的初始化、边界、provenance、借用和数据竞争检查。
+KMiri 主要扩展对象地址解析与创建来源：对象可以落在伪物理内存的指定地址；内核通过内存记账原语声明页帧、块和对象的生命周期。Miri 仍负责对象内存访问的初始化、边界、provenance、借用和数据竞争检查。
 
 伪物理内存的大小、内核代码区的划分，以及内核代码区映射到的虚拟地址，都可以在配置文件中调整，以适应不同内核的地址布局。
 
 ### 实现
 r[core.memory.implementation]
 
-页大小固定为 4 KiB。配置可开启或关闭页表：启用时页状态由 memory map 初始化，可用 RAM 页为 `Unused`，reserved/空洞为 `NonRam`；关闭时按身份地址处理，当前不建立逐页状态表，因此没有 page-state 检查。`[[kalloc]]` 描述固定地址区域，可预载文件内容；`[[pool]]` 描述内核 allocator 管理的一段内存，KMiri 将其作为 pool backing，并可在收到对象通知时建立更内层的对象 allocation。BlueOS 使用 pool；当前 Tock 板配置主要使用 kalloc。
+页大小固定为 4 KiB。配置可开启或关闭页表：启用时页帧状态由 memory map 初始化，可用 RAM 页为 `Unused`，reserved/空洞为 `NonRam`；关闭时按身份地址处理，不建立逐页状态表，因此没有页帧状态检查。`[[kalloc]]` 描述固定地址区域，可预载文件内容；`[[pool]]` 描述内核分配器管理的一段内存，KMiri 把它作为一个块，收到对象通知时在块里建立对象。Tock 和 BlueOS 都用 `[[pool]]` 给出分配器管理的内存，用 `[[kalloc]]` 给出固定地址的区域。
 
 <details>
 <summary>源代码</summary>
@@ -72,36 +68,41 @@ r[core.page-state]
 ### 设计
 r[core.page-state.design]
 
-真实硬件不关心一页内存是否已经分配、用来做什么，只要地址有效就允许读写。而内核中很多环境级 UB 恰恰出在这里：使用已经释放的页，把同一页同时当作两种东西用，或者把还没准备好的页当成页表。所以 KMiri 给每一页附加一个真实硬件上没有的状态，并要求内核在改变页的用途时告诉解释器。
-
-![页状态转换](images/core-page-state.svg)
+真实硬件不关心一页内存是否已经分配、用来做什么，只要地址有效就允许读写。而内核中很多环境级 UB 恰恰出在这里：使用已经释放的页，把同一页同时当作两种东西用，或者把还没准备好的页当成 Rust 对象。所以 KMiri 给每个页帧附加一个真实硬件上没有的状态，并要求内核在页帧易手时告诉解释器。
 
 * **Unused**：未分配。
-* **Untyped**：已分配，但还没说明里面放什么。内核拿到页后可以先清零或按字节写入，但还不能当作 Rust 对象来用。
-* **Typed**：已声明用途。改用途时内核同时给出 *slot 大小*，决定这一页怎样切成 Rust 对象：例如给 slab 分配器的页按对象大小切分，页表页按 8 字节（一个页表项）切分。每个 slot 对应一个 Miri 对象。用途由 `TypedKind` 标识。
+* **Untyped**：页分配器已经交出（`kern_miri_alloc_pages`），但还不是 Rust 分配，是一块裸内存。内核只能用 volatile 读写和整块内存操作原语碰它，不能在上面建引用。
+* **Typed**：页帧属于一个 Miri 分配。用途由 `TypedKind` 标识，只有三种：`Pool`（内核用 `kern_miri_pool_born` 把这段页帧声明成一个块）、`PageTable`（解释器替内核建的启动页表）、`CpuLocalCopy`（`kern_miri_link_section_copy` 拷出来的 CPU-local 段副本）。
 * **NonRam**：不属于可用 RAM 的洞或保留区域；不会被 KMiri 当作可分配 backing。
 
-`Typed` 页还会记录用途：当前包括 Slab、PageTable、Stack、Interpreter 和 CpuLocalCopy。`Interpreter` 用途标识解释器侧的对象页；CPU-local section 的副本使用 `CpuLocalCopy`。
+内核这一侧的状态转换：
 
-状态只能沿图中箭头转换：分配要求页处于 Unused，改用途要求页处于 Untyped，释放把 Untyped 或 Typed 页变回 Unused，并删除页上的所有对象。不符合的通知（例如重复分配同一页、释放未分配的页）报告为页状态 UB，报告中给出物理地址、页号以及期望和实际的状态。
+```
+Unused --alloc_pages--> Untyped（裸内存） --pool_born--> Typed（块）
+   ^                       |    ^                         |
+   +-----dealloc_pages-----+    +---------pool_died-------+
+   +-----------------------dealloc_pages------------------+
+```
 
-有了页状态，整页的释放后使用也能被发现：页释放后，页上的对象随之删除，之后再用旧地址访问就找不到对象。
+不符合的通知（例如对没分配的页帧 `pool_born`、重复分配同一页帧、块和活着的块重叠）报告为页状态 UB，报告中给出物理地址、页号以及期望和实际的状态。
 
-Untyped 页上没有 Rust 对象，内核要用专门的接口读写它（如 `kern_miri_copy_untyped`）。复制时解释器检查两端都是 Untyped 页，并连同“哪些字节已初始化”一起复制，不会因为一次复制就把未初始化的数据当成已初始化。
+有了页帧状态，整页的释放后使用也能被发现：页帧回收时，上面的块和对象随之结束，之后再用旧地址访问就找不到分配。
+
+块和对象这两层、各内核怎样用这三层，见[内存三层模型](core-design/kernel-interface.md#r-iface.memory)。
 
 ### 实现
 r[core.page-state.implementation]
 
-* 星绽已接入页分配、改用途和释放通知，释放页时 KMiri 会删除页上对象及初始化记录。覆盖范围取决于适配代码是否对每条内核释放路径发出通知；漏通知会让页状态与内核实际状态失去同步。
-* Untyped 页支持清零、写字节、复制；复制同时维护初始化状态，并拒绝复制带有指针 provenance 的字节。`kern_miri_read_u8_untyped` 和 `kern_miri_write_u8_untyped` 仍只有内核侧声明，没有对应解释器 shim。
+* 星绽和 DragonOS 开页表，有页帧层：星绽在页分配器交出页帧时调 `alloc_pages`，slab 页、页表页、页帧元数据数组、CPU-local 存储和内核栈再 `pool_born` 成块；DragonOS 原生不区分有类型和无类型页帧，`alloc_pages` 之后立刻 `pool_born`。Tock 和 BlueOS 关页表，没有页帧层。覆盖范围取决于移植层是否在每条分配和回收路径上发出通知；漏通知会让页帧状态与内核实际状态失去同步。
+* 裸页帧上的整块操作（`kern_miri_copy`、`kern_miri_fill`）连同「哪些字节已初始化」一起处理，不会因为一次复制就把未初始化的数据当成已初始化；带指针来源的字节不能写进裸页帧，遇到时报不支持。
+* `pool_born` 落在裸页帧上时，块继承页帧原有的字节和初始化状态。
 
 <details>
 <summary>源代码</summary>
 
-* [页状态定义][src1]、[状态检查与报错][src2]、[释放时的清理][src3]
-* [分配 / 释放 / 改用途入口][src4]、[Untyped 复制][src5]
-* 星绽调用：[页分配][src6]、[slab 改用途][src7]、[页表页改用途][src8]
-* 测试：[重复分配][src9]、[复制未初始化数据][src10]、[复制已初始化数据][src11]
+* [页帧状态定义与检查][physical-memory]、[页帧分配 / 回收入口][fi-pages]、[块][fi-pool]、[块和对象的生命周期][kernel-object]、[整块内存操作][fi-bulk]
+* 星绽调用：[页帧分配][ast-frame-alloc]、[slab 页成块][ast-slab]
+* 测试：[对没分配的页帧建块][t-pool-unalloc]、[从裸页帧复制未初始化数据][t-copy-uninit]
 
 </details>
 
@@ -113,31 +114,32 @@ r[core.page-table.design]
 
 内核用页表决定一个虚拟地址对应哪个物理地址：同一个物理页可以有多个虚拟地址，映射也会随时改变。普通 Miri 只有一种地址，没有翻译这一步。如果 KMiri 不模拟页表，内核把页映射错了，或者映射到了不该映射的页，解释器都察觉不到。
 
-**页表格式。** Mirch 作为一种架构，规定了自己的页表格式：4 级页表，每项 8 字节，页大小 4 KiB。这与常见的 64 位架构一致，内核原有的页表代码基本可以直接复用。内核创建页表页、填写页表项的代码都作为普通 Rust 代码被解释执行，并接受检查。
+**页表格式。** 页表就是 x86-64 的格式：4 级页表，每项 8 字节，页大小 4 KiB，第 3、2 级的页大小位表示大页。内核原有的页表代码可以直接复用；创建页表页、填写页表项的代码都作为普通 Rust 代码被解释执行，并接受检查。
 
-**根页表。** 真实 CPU 用一个寄存器保存当前页表的根地址（如 x86 的 CR3）。Mirch 用两个接口代替这个寄存器：内核切换页表时调用 `kern_miri_set_root_page_table`，需要读取时调用 `kern_miri_get_root_page_table`。
+**根页表。** 真实 CPU 用一个寄存器保存当前页表的根地址（x86 的 CR3）。每个 CPU 各有一个根：内核切换页表时调用 `kern_miri_set_root_page_table`，设置的是执行这次调用的 CPU 的根；读取用 `kern_miri_get_root_page_table`。从核启动时继承启动它的 CPU 的根。
 
 **启动页表。** 内核启动初期通常用汇编建一张临时页表，之后才进入 Rust 代码。KMiri 无法执行这段汇编，所以在开始解释前替内核建好一张启动页表：映射内核代码区，并提供一段线性映射供早期初始化使用。之后内核建立并切换到自己的完整页表。
 
-**地址翻译。** 内核把一个整数地址当作指针使用时（例如由物理地址换算出虚拟地址再访问），KMiri 按当前根页表逐级查找，得到物理地址，再进入页状态和对象查找（见[本章开头的访问过程图](#r-core.approach)）。
+**地址翻译。** 内核把一个整数地址当作指针使用时（例如由物理地址换算出虚拟地址再访问），KMiri 按执行这次访问的 CPU 的根页表逐级查找，得到物理地址，再进入页帧状态和分配的查找。
+
+**快表。** 真实 CPU 会缓存地址翻译结果，内核改了映射后要在每个可能缓存过的 CPU 上冲刷（x86 的 `invlpg`、重写 CR3）。机器描述里写了 `[tlb]` 时，每个 CPU 有自己的快表：用过的翻译都缓存下来，直到内核调用 `kern_miri_tlb_flush_addr` 或 `kern_miri_tlb_flush_all` 冲掉。经过一个页表已经不再支持的旧表项访问，和硬件一样落到旧页帧上；旧页帧在缓存之后被回收的，报 UB（那块内存已经或随时会归别人），否则报一次警告。
 
 ### 实现
 r[core.page-table.implementation]
 
 页表模型负责地址翻译，不是完整 MMU 仿真。当前边界如下：
 
-* **不检查读写权限。** Mirch 设计中页表项有可读、可写位，但当前翻译只看“映射有效”和“大页”两位。通过只读映射写入目前不会报错。
-* **翻译失败。** 页表查不到映射时，只对内核代码区和启动页表的线性映射尝试回退；其它地址保持未解析，通常会以 dangling/no allocation 形式报错。因而不能笼统认为未映射访问都会被当成硬件页故障报告。
-* **映射一致性检查。** 设计目标是在内核修改页表后，检查是否出现了不该有的映射，例如 Typed 页被映射到用户空间，或同一个内核对象有两个内核虚拟地址。目前 KMiri 已经能察觉页表页被写入，但写入后的检查还是空的。
-* **不模拟 TLB。** 真实 CPU 会缓存地址翻译结果，内核修改页表后必须刷新。KMiri 总是按页表的当前内容翻译，相当于缓存永远是最新的，所以“改了页表却忘记刷新 TLB”这类错误无法发现。
-* **根页表是全局状态**，还不支持每 CPU 独立的根页表。
+* **权限检查只在会缺页的访问上做。** 带 `fault` 参数的整块内存操作按硬件规则翻译：每一级表项都要有效，写访问还要每一级可写（相当于 x86 开着 `CR0.WP`）。用户程序的访问另按用户态的规则翻译，不允许的访问就是缺页，交回内核处理。内核的普通访问只看有效位和大页位，通过只读映射写入不报错。
+* **翻译失败。** 页表查不到映射时，只对内核代码区和启动页表的线性映射尝试回退；其它地址保持未解析，通常会以悬空访问报错。普通访问不会变成缺页异常交给内核。
+* **映射一致性检查没有做。** 设计目标是在内核修改页表后，检查是否出现了不该有的映射，例如同一个内核对象有两个内核虚拟地址。KMiri 能察觉启动页表的页被写入，但写入后的检查还是空的。
+* **快表的简化。** CPU 不会自己丢弃缓存的表项（硬件可能随时丢，那只会藏住旧表项的使用）；只缓存按硬件规则翻译出来的表项，启动页表不缓存；设置根页表不冲刷任何表项，冲刷由移植层照它的架构来做；用户程序的访问直接对照页表检查，不经快表。
 
 <details>
 <summary>源代码</summary>
 
-* [启动页表与地址翻译][src12]、[翻译失败时的回退][src13]
-* [设置 / 读取根页表][src14] → [星绽调用][src15]
-* [页表页写入的标记][src16]、[尚未实现的检查][src17]、[星绽 TLB 刷新（空操作）][src18]
+* [启动页表与地址翻译][page-table]、[快表][tlb]、[翻译失败时的回退][physical-memory]
+* [根页表与冲刷快表][fi-pt] → [星绽调用][ast-mm]
+* 测试：[经旧表项访问已回收的页帧][t-tlb-freed]、[经旧表项访问（警告）][t-tlb-stale]、[每个 CPU 一个快表][t-tlb-per-cpu]
 
 </details>
 
@@ -151,9 +153,7 @@ r[core.allocation.design]
 
 对象有两个来源，处理方式不同：
 
-![KMiri 中对象的创建与生命周期](images/core-allocation.svg)
-
-**内核在页上创建的对象。** 内核把页改为 Typed 时已经给出了 slot 大小。KMiri 通常不会立即为每个 slot 创建对象，而是在某个 slot 第一次被访问时，才创建一个与 slot 同样大小的 Miri 对象，地址就是该 slot 的物理地址。对由内核分配器单独管理生命周期的对象，适配层也可以在 slot 分配和释放时通知 KMiri，建立和结束对应的 Miri allocation；Asterinas slab 已使用这组接口。页被释放时，页上的剩余对象映射一起清理。
+**内核在自己管理的内存上创建的对象。** 内核分配器交出一段内存时，移植层在分配器边界通知 KMiri：`kern_miri_pool_born` 把一段内存声明成一个块，`kern_miri_object_born` 在块里（或直接在裸页帧上、从页边界起）声明一个对象。KMiri 在那个地址建立一个同样大小的 Miri 分配，块和对象的边界就是 Miri 检查越界、释放后使用和二次释放的边界。归还时内核调 `pool_died`、`object_died` 或 `object_died_layout`，对应的分配随之结束。由 KMiri 按需建立的只有两种：启动页表的页，和 CPU-local 段副本里的变量，都是第一次经地址访问到时才建立分配。
 
 **Rust 运行时创建的对象，即栈变量和 static。** 它们仍由 Miri 按原有方式创建，KMiri 在它们第一次需要具体地址时，把它们搬到内核代码区中的对应位置。搬的不只是字节，还有“哪些字节已初始化”和“字节中的指针来自哪个对象”这两类信息，这样 Miri 之后的检查结果不受影响。
 
@@ -162,14 +162,14 @@ r[core.allocation.design]
 ### 实现
 r[core.allocation.implementation]
 
-* 没有单独对象生命周期通知的 typed slot 仍由 KMiri 在第一次访问时懒创建，并随整页释放清理。Asterinas OSTD 的全局堆分配器会在分配返回和释放归还前通知 KMiri，按实际 `Layout` 建立/结束 heap object allocation，因此能检查“页仍在使用、堆对象已释放”之后的访问。见[内核内存分配建模](core-design/kernel-allocation.md)。
+* 四个内核都调 `object_born`。块的来源不同：星绽和 DragonOS 在页帧上 `pool_born`，Tock 和 BlueOS 用机器描述里的 `[[pool]]`。
+* 块整块是一个分配，对象的边界靠 `object_born` 划。带来源的指针照样被对象边界管住；用整数地址（不带来源）从一个对象越过它的末尾、但还落在同一块里的访问，会算到块头上，不报。见[内核内存分配建模](core-design/kernel-allocation.md)。
 
 <details>
 <summary>源代码</summary>
 
-* [按 slot 创建对象][src19]、[在指定地址建立对象][src20]
-* [栈对象搬迁][src21]、[static 搬迁][src22]
-* [调用时记录栈位置][src23]、[返回时恢复][src24]、[删除对象][src25]
+* [块和对象][kernel-object]、[对象原语][fi-object]、[在指定地址建立分配、栈对象和 static 搬迁][alloc-addresses]
+* [调用时记录栈位置、返回时恢复][machine]
 
 </details>
 
@@ -183,25 +183,26 @@ r[core.thread.design]
 
 KMiri 让内核在两个时刻通知解释器，调度决策仍然完全由内核做出：
 
-![内核线程创建与切换时内核与 KMiri 的分工](images/core-thread.svg)
-
-* **创建任务时**，内核调用 `miri_create_new_thread`，传入任务、入口函数以及栈的位置和大小。KMiri 新建一个 Miri 线程，并记住它对应哪个任务。
-* **调度器决定切换时**，内核调用 `miri_switch_to` 并传入目标任务，代替原来的汇编上下文切换。KMiri 等当前这条 MIR 语句执行完，再把正在执行的线程换成目标任务的线程。
+* **创建任务时**，内核调用 `kern_miri_context_create(func, arg, stack_end, stack_size)`，代替原生在新栈上摆好首次切换要弹出的寄存器帧。KMiri 新建一个 Miri 线程，记下它的栈范围，返回线程号；内核把线程号存在任务保存上下文的地方，首次切入时线程从 `func(arg)` 开始。
+* **调度器决定切换时**，内核调用 `kern_miri_context_switch(id)`，代替原来的汇编上下文切换。KMiri 把这个 CPU 上正在执行的线程换成目标线程。
 
 由于调度决策来自内核自己的调度器，调度器代码本身也被解释执行、接受检查，KMiri 也不必为每个内核各写一套调度逻辑。
 
-**栈。** 每个线程有独立的栈地址范围。内核通常自己为任务分配栈页，这时直接把范围告诉 KMiri；内核不提供时，由 KMiri 在内核代码区中分配。函数的局部变量仍由 Miri 按 MIR 创建，只是地址落在该线程的栈范围内（回收方式见[栈空间回收](#r-core.allocation)）。KMiri 不模拟汇编层面的栈帧布局。
+**结束。** 没有「结束上下文」的原语：内核回收一段内存（`dealloc_pages`、`pool_died`、`object_died`）时，栈在这段内存里的线程随之结束，它的栈帧不再运行，局部变量被释放。这和原生一致：任务退出后，它的栈被回收，上下文就不存在了。正在某个 CPU 上运行的线程的栈被回收，报错；切回一个栈已被回收的线程，报 UB。
+
+**栈。** 每个线程有独立的栈地址范围，由内核给出。函数的局部变量仍由 Miri 按 MIR 创建，只是地址落在该线程的栈范围内（回收方式见[栈空间回收](#r-core.allocation)）。KMiri 不模拟汇编层面的栈帧布局。
 
 ### 实现
 r[core.thread.implementation]
 
-星绽已接入任务创建、普通切换与退出时的 `miri_switch_to_after_return`。KMiri 以栈范围识别内核线程；线程栈被释放或复用后再切回该线程会报告 UB。任务调度策略和任务生命周期仍由内核控制，KMiri 不替内核实现调度器。当前 Tock 适配没有接入内核线程切换；BlueOS 适配也没有接入这组线程接口。
+星绽、DragonOS、BlueOS 都在各自的架构层里用这两个原语实现任务切换，任务退出都靠栈内存被回收。Tock 没有内核线程，不用这组原语。任务调度策略和任务生命周期仍由内核控制，KMiri 不替内核实现调度器。
 
 <details>
 <summary>源代码</summary>
 
-* [创建 / 切换线程][src26]、[执行切换][src27]、[线程栈][src28]
-* 星绽调用：[创建任务][src29]、[切换任务][src30]
+* [创建 / 切换线程][fi-context]、[栈内存回收时结束线程][kernel-object]、[线程表][thread]
+* 星绽调用：[创建与切换][ast-task]
+* 测试：[创建与切换][t-context]、[切回栈已回收的线程][t-switch-freed]
 
 </details>
 
@@ -213,20 +214,29 @@ r[core.smp.design]
 
 KMiri 模拟多个 CPU，有两个原因：一是内核本身有大量多核相关的逻辑和 CPU-local 数据，没有 CPU 就运行不起来；二是多个 CPU 交错执行，是让数据竞争等并发错误暴露出来的主要途径。
 
-**怎样产生并发的执行顺序。** 每个 CPU 同时绑定一个活动线程；同一 CPU 上的线程由内核调度器切换。KMiri 在每个 MIR 基本块结束处，以 `[smp].switch_rate` 的概率选择另一个可运行 CPU 继续执行。执行由单个 Miri 引擎串行推进，这种调度是可复现的随机采样，不是真实并行，也不穷举所有交错。Miri 的数据竞争检查可在实际探索到的交错中发现竞争。
+**怎样产生并发的执行顺序。** 每个 CPU 同时绑定一个活动线程；同一 CPU 上的线程由内核调度器切换。KMiri 在每个 MIR 基本块结束处，以 `[smp].switch_rate`（默认 0.01）的概率选择另一个可运行 CPU 继续执行；只有一个 CPU 在跑时不抽签。执行由单个 Miri 引擎串行推进，这种调度是可复现的随机采样，不是真实并行，也不穷举所有交错。Miri 的数据竞争检查可在实际探索到的交错中发现竞争。
 
 ![普通 Miri 与 KMiri 的线程调度模型](images/core-smp.svg)
 
-CPU 间的随机切换由配置项 `[smp].seed` 决定。固定内核版本、配置和 seed，就能复现同一条执行路径。
+CPU 间的随机切换由配置项 `[smp].seed` 决定。固定内核版本、配置和 seed，就能复现同一条执行路径。要在某个确定的位置切走，可以在配置里写 `[[smp.switch]]`：指定函数、基本块和语句，执行到那里时换另一个 CPU 接着跑，和 `switch_rate` 互不影响；`switch_rate` 可以设成 0，只在这些点（以及程序自己的自旋提示）切换。
 
-**启动其他 CPU。** 真实内核由主 CPU 通过特定的硬件机制唤醒其他 CPU。在 Mirch 下，内核调用 `kern_miri_start_cpu`，指定 CPU 编号、入口函数、参数和栈，KMiri 为该 CPU 创建第一个线程。
+**启动其他 CPU。** 真实内核由主 CPU 通过特定的硬件机制（x86 的 INIT/SIPI）唤醒其他 CPU。在 Mirch 下，内核调用 `kern_miri_start_cpu`，指定 CPU 编号、入口函数、参数和栈，KMiri 为该 CPU 创建第一个线程；从核启动时中断关着，继承页表根。
 
-**CPU-local 数据。** 内核通常把 CPU-local 变量放进 `.cpu_local` 段，每个 CPU 一份副本，段的位置在链接时才确定。而 Miri 在链接之前就开始解释执行，不知道这个段在哪里。所以 KMiri 在内核代码区中预留了一块 CPU-local 区域，遇到要放进 `.cpu_local` 段的 static，就把它放在这块区域。真实架构用一个寄存器保存当前 CPU 的 CPU-local 基地址，Mirch 用 `kern_miri_set_cpu_local_base` / `kern_miri_get_cpu_local_base` 代替它。
+**CPU-local 数据。** 内核通常把 CPU-local 变量放进 `.cpu_local` 段，每个 CPU 一份副本，段的位置在链接时才确定。而 Miri 在链接之前就开始解释执行，不知道这个段在哪里。所以 KMiri 在内核代码区中预留了一块 CPU-local 区域（大小由 `cpu_local_size` 配置），遇到要放进 `.cpu_local` 段的 static，就把它放在这块区域。原生可以一次 `memcpy` 把整个段拷给从核，但在 Miri 里段中每个 static 是一个独立分配，一次拷贝不能跨分配，所以由 `kern_miri_link_section_copy` 整段拷贝，副本里每个变量各是一个分配。真实架构用一个寄存器保存当前 CPU 的 CPU-local 基地址（x86 的 GS 基址），KMiri 不为它设专门的原语：它就是寄存器文件里的一个 MSR，用 `kern_miri_cpu_reg_read/write` 存取。
 
 ### 实现
 r[core.smp.implementation]
 
-星绽已接入多个 CPU 启动、CPU 编号查询及 CPU-local 区域复制；CPU 数量可配置，默认 1。BlueOS 的 KMiri 配置可运行双 CPU，但其覆盖范围受该内核适配分支和内核代码路径限制。当前 Tock 配置按单核运行。设计、检测结果和局限见[多核并发检测的整体设计与进展](smp/design.md)。
+星绽、DragonOS 和 BlueOS 能跑多核，Tock 单核。只有星绽把 `.cpu_local` 段整段拷给每个从核，所以只有它用 `link_section_copy`。设计、检测结果和局限见[多核并发检测的整体设计与进展](smp/design.md)。
+
+<details>
+<summary>源代码</summary>
+
+* [基本块末尾随机切换 CPU][thread]、[固定切换点的配置][config-toml]、[启动从核][fi-start-cpu]、[CPU-local 区域][alloc-addresses]、[整段拷贝][fi-link-copy]、[寄存器文件][fi-cpu-reg]
+* 星绽调用：[启动从核][ast-smp]、[拷贝 CPU-local 段][ast-cpu-local]、[GS 基址][ast-gs]
+* 测试：[固定切换点][t-switch-point]、[CPU-local 变量的数据竞争][t-cpu-local-race]
+
+</details>
 
 ## Shims API 设计
 r[core.shims]
@@ -235,41 +245,44 @@ r[core.shims]
 
 需要内核主动通知，是因为这些信息不在 Rust 代码的语义里：一页分给了谁、现在用来存什么、当前的根页表是哪张、下一个运行哪个任务。在真实机器上，它们要么只存在于内核自己的数据结构中，要么写在 CPU 寄存器里，解释器无从推断。KMiri 尽量只对这类事件要求通知，其余逻辑仍由内核原有代码完成（见[设计目标与原则](goals-and-principles.md)）。
 
-接口的全集和各内核的用法见[内核接口](core-design/kernel-interface.md)。本章写于接口统一之前（KMiri `adf3e0f`），文中提到的 `kern_miri_retype_pages`、`kern_miri_zero`、`kern_miri_write_bytes`、`kern_miri_copy_untyped`、`kern_miri_cpu_count`、`kern_miri_set_cpu_local_base`、`kern_miri_get_cpu_local_base`、`kern_miri_get_cpu_local_va`、`kern_miri_send_ipi`、`kern_miri_mmio_read/write`、`miri_create_new_thread`、`miri_switch_to` 都已删除或改名，页状态也不再按 slot 大小区分；以内核接口一章为准。
+接口的全集、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)。
 
-<!-- Permanent source links pinned to the checked-out KMiri and Asterinas commits. -->
-[src1]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[src2]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[src3]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[src4]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/shims/foreign_items.rs
-[src5]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[src6]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/frame/allocator.rs
-[src7]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/heap/slab.rs
-[src8]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/page_table/node/mod.rs
-[src9]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/tests/ub-page-state/src/lib.rs
-[src10]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/tests/fail/kmiri/physical-copy-uninitialized.rs
-[src11]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/tests/pass/kmiri/physical-copy-initialized.rs
-[src12]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/page_table.rs
-[src13]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/alloc_addresses/mod.rs
-[src14]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/shims/foreign_items.rs
-[src15]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/arch/miri/mm/mod.rs
-[src16]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/machine.rs
-[src17]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/concurrency/scheduler.rs
-[src18]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/arch/miri/mm/mod.rs
-[src19]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/alloc_addresses/mod.rs
-[src20]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[src21]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/alloc_addresses/mod.rs
-[src22]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/machine.rs
-[src23]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/machine.rs
-[src24]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/machine.rs
-[src25]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/alloc_addresses/mod.rs
-[src26]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/shims/foreign_items.rs
-[src27]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/concurrency/thread.rs
-[src28]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/concurrency/thread.rs
-[src29]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/task/scheduler/mod.rs
-[src30]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/task/processor.rs
-[phys-config]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/config_toml.rs
-[toml-config]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/config_toml.rs
-[physical-memory]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[tock-config]: https://github.com/KMiri-rs/tock/blob/74e3a62bcf48eee4d4f7bb95e4f493871e4ed629/boards/qemu_rv64_virt/kmiri.toml
-[blueos-config]: https://github.com/KMiri-rs/KMiri/blob/a4373f95939b8f80cb8b73d80a98ffa28b79a3c2/blueos/kmiri.toml
+<!-- Permanent source links pinned to KMiri 46313bf and the kernel commits of the kernel-interface chapter. -->
+[kmiri]: https://github.com/KMiri-rs/KMiri/tree/46313bf2b4468b0aef5c44792267edfcf8aa8879
+[phys-config]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/config.rs
+[toml-config]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/config_toml.rs
+[config-toml]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/config_toml.rs
+[physical-memory]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/physical_mem.rs
+[page-table]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/page_table.rs
+[tlb]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/tlb.rs
+[kernel-object]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/alloc_addresses/kernel_object.rs
+[alloc-addresses]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/alloc_addresses/mod.rs
+[machine]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/machine.rs
+[thread]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/concurrency/thread.rs
+[fi-cpu-reg]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1268-L1318
+[fi-start-cpu]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1319-L1357
+[fi-context]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1427-L1483
+[fi-pages]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1484-L1509
+[fi-object]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1510-L1546
+[fi-pool]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1547-L1566
+[fi-pt]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1597-L1621
+[fi-link-copy]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1622-L1640
+[fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1691-L1760
+[t-pool-unalloc]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/pool-born-unallocated-page.rs
+[t-copy-uninit]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/kernel-copy-uninit-from-untyped.rs
+[t-tlb-freed]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/tlb-stale-freed-frame.rs
+[t-tlb-stale]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/tlb-stale-entry.rs
+[t-tlb-per-cpu]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/smp-tlb-per-cpu.rs
+[t-context]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/context-create-switch.rs
+[t-switch-freed]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/switch-to-thread-with-freed-stack.rs
+[t-switch-point]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/smp-switch-point-every.rs
+[t-cpu-local-race]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/smp-cpu-local-race.rs
+[ast-frame-alloc]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/mm/frame/allocator.rs#L335
+[ast-slab]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/mm/heap/slab.rs#L111
+[ast-mm]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/mm/mod.rs
+[ast-task]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/task/mod.rs#L170-L188
+[ast-smp]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/boot/smp.rs#L92
+[ast-cpu-local]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/cpu/local/mod.rs#L270
+[ast-gs]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/cpu/local.rs
+[tock-config]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/boards/configurations/qemu_rv64_virt/qemu_rv64_virt-kmiri/kmiri.toml
+[blueos-config]: https://github.com/TongmingLAIC/KMiri-rs/blob/bfa65e98f89c0918e1881b49ee16a8c669c1fb11/blueos/kmiri.toml
