@@ -3,7 +3,7 @@
 本文说明 KMiri 怎样在一个解释器里模拟多个 CPU，并检查只有多核并发才会出现的未定义行为（UB）。读完后你应该能回答四个问题：为什么一次只执行一个 CPU 也能查出多核数据竞争；KMiri 为此加了什么；它已经查出了什么；它现在还查不了什么。
 
 - 阅读本文需要知道 Rust 的 `Send` / `Sync` 和原子操作的基本含义，不需要了解 Miri 内部实现。
-- 本文描述已经合入主线的实现，代码版本为 [KMiri `8e8535d`](https://github.com/KMiri-rs/KMiri/tree/8e8535dd21c12139f64c4aa1841b359334249e69)、[miri `c20899d`](https://github.com/KMiri-rs/miri/tree/c20899ddcc1b63741c8569dc0d78dcb68d4199f8)、[asterinas `9226ec3`](https://github.com/KMiri-rs/asterinas/tree/9226ec3ae9482843d15db5a6fcc9838d54353766)。内容截至 2026-11-24。
+- 本文描述已经合入主线的实现，代码版本为 [KMiri `8e8535d`](https://github.com/KMiri-rs/KMiri/tree/8e8535dd21c12139f64c4aa1841b359334249e69)、[miri `c20899d`](https://github.com/KMiri-rs/miri/tree/c20899ddcc1b63741c8569dc0d78dcb68d4199f8)、[asterinas `9226ec3`](https://github.com/KMiri-rs/asterinas/tree/9226ec3ae9482843d15db5a6fcc9838d54353766)。内容截至 2026-11-24。之后补上的核间中断、停机、每 CPU 定时器和快表，以及现在的接口，见[多核与 SMP 模拟](../core-design/kernel-smp.md)和[内核接口](../core-design/kernel-interface.md)。
 - 目标内核是星绽（Asterinas）的内核框架 OSTD。中断部分见[中断机制的整体设计与进展](../interrupt/v2.md)。
 
 ## 先看结论

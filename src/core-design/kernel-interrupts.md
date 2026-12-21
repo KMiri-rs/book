@@ -1,6 +1,6 @@
 # 中断模拟
 
-这里按当前解释器的派发路径说明可用能力。`√` 为已实现的子集，`-` 为未实现，`×` 为建模范围之外。[v2 设计记录][interrupt-v2]中的开发分支结论有独立的版本背景。
+KMiri 不模拟任何一种真实的中断控制器。机器里只有三种中断：每个 CPU 的定时器、CPU 之间的核间中断、有编号的设备中断线。内核用原语设定时器、发核间中断、屏蔽和应答设备线，所有中断都进入内核登记的同一个入口。状态符号：√ 已实现，- 未实现，× 不属于 KMiri 的目标。
 
 ## 功能清单
 
@@ -8,40 +8,42 @@ r[kernel-interrupts.features]
 
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
-| 每 CPU IRQ enabled、屏蔽和 pending 状态 | √ | KMiri 为模拟 CPU 维护中断状态。 |
-| MIR 边界与程序点派发 | √ | 默认在基本块边界，可改为语句或 terminator 前，也可用 `[[irq.inject]]` 选择程序点。 |
-| 调用内核注册的 trap/IRQ 入口 | √ | 让内核的 Rust 中断路径在解释器中运行。 |
-| 周期、固定点、随机及测试指定 IRQ | √ | 固定种子可重放随机决策；覆盖仍受候选点和配置限制。 |
-| 基础 IPI 目标队列与唤醒 | √ | 目标 CPU 有待处理 IPI；不等于完整 APIC 消息语义。 |
-| PLIC 外部中断 | √ | 当前 PLIC 模型只支持 CPU 0 target/context。 |
-| I/O APIC 基础路由 | √ | 仅支持模型覆盖的路由子集。 |
-| 处理程序重新开中断后的嵌套派发 | √ | 进入时关中断并保存被打断的栈深。重新开中断后可以嵌套，见[嵌套定时中断][nested]与[星绽 bottom half 用例][bh]。 |
-| 完整 x86 优先级与 EOI 状态机 | - | 先取队列中首个可投递事件，再看电平源。当前 LAPIC 不跟踪正在服务的向量，ISR 读为 0，写 EOI 无效果。 |
-| 用户脚本运行期间的中断 | √ | `user_step` 可提前返回，由移植层从保存的用户上下文进入内核中断路径。 |
-| NMI 与同步异常作为普通 IRQ 注入 | - | 用户脚本缺页有单独的返回路径。 |
-| I/O APIC level-triggered、logical destination、所有 delivery mode、interrupt remapping | - | 仅实现设备 IRQ 路由子集。 |
-| 真实机器指令粒度/周期精确中断及完整物理控制器仿真 | × | KMiri 是确定性解释执行模型，不以硬件周期精确复刻为目标。 |
+| 每 CPU 的中断总开关 | √ | `irq_enable`、`irq_disable`、`irq_is_enabled`。开机时所有 CPU 都关着。 |
+| 内核登记的中断入口 | √ | 整台机器一个，由 KMiri 在被打断的上下文里调用，内核自己的 Rust 处理路径随后照常执行。 |
+| 定时器 | √ | 见[定时器与设备事件](kernel-timers-events.md)。 |
+| 核间中断 | √ | 不带类型，重复发送合并成一次。要区分类型的内核在移植层放每 CPU 的位图。 |
+| 设备中断线 | √ | 按电平处理：设备的中断状态不为 0 时有效。可以逐条屏蔽、应答、选目标 CPU。 |
+| 设备中断送到非 0 号 CPU | √ | 四个内核都送 0 号 CPU，这条路只有解释器自测覆盖。 |
+| 在 MIR 边界或指定程序点投递 | √ | 默认在基本块开头，可改为任何一条语句之前，也可用 `[[irq.inject]]` 指定程序点。 |
+| 周期、固定计数、随机和定点注入 | √ | 种子固定时可重放，覆盖仍受候选点和配置限制。 |
+| 处理函数重新开中断后的嵌套 | √ | 进入时关中断。处理函数里自己打开后可以嵌套，见[解释器自测][nested]和[星绽 bottom half 用例][bh]。 |
+| 中断返回时抢占 | √ | 处理函数里可以直接切换上下文，见[自测][switch]。 |
+| 用户程序运行期间的中断 | √ | `user_step` 提前返回，由移植层走内核「从用户态进中断」的路径。 |
+| 中断优先级和中断向量 | - | 同时有几个能投递时次序固定：核间中断、定时器、设备线按线号从小到大。 |
+| 不可屏蔽中断和同步异常 | - | 用户程序的缺页有单独的返回路径，不走中断入口。 |
+| APIC、IOAPIC、PLIC、CLINT 等真实控制器 | × | 它们的差别由各内核的移植层吸收。原生的控制器驱动和入口汇编不执行，里面的错误查不到。 |
 
 ## 解释
 
 r[kernel-interrupts.interpretation]
 
-中断模拟的主要用途是让原生内核 handler、guard、top half 等 Rust 代码在 Miri 抽象机下运行，从而检查其中的内存安全和数据竞争问题。死锁和超时需要与 Rust UB 分开诊断。当前模型无法通过 ISR 和 EOI 验证内核是否遗漏中断应答。
+模拟中断是为了让内核自己的中断处理、关中断的临界区、延后处理等 Rust 代码真的和被打断的代码交错执行，由 Miri 检查其中的内存安全和数据竞争。死锁和超时要和 Rust 的 UB 分开诊断。
 
-[计数与定点注入](kernel-interface.md#r-iface.irq-injection)只覆盖选中的交错。某个 seed 未触发错误，只说明该配置和交错未发现问题。评估时应记录 CPU 数、seed、IRQ 向量/来源、注入策略和 handler 是否实际到达。
+设备中断线按电平处理，有两点和 QEMU 的 RISC-V 机器不同：驱动应答了线但不清设备的中断状态时，中断会反复进来；CPU 关着中断时驱动先清掉设备状态，那次中断就不来了。依据和例子见[设备中断线](kernel-interface-semantics.md#r-ifs.irq-line)。
+
+计数、随机和定点注入（写法见[时间与中断注入](kernel-interface-semantics.md#r-ifs.config.irq)）只覆盖选中的交错。某个种子没有触发错误，只说明这份配置和这次交错没有发现问题。评估时应记录 CPU 数、种子、中断来源、注入方式，以及处理函数是否真的到达。
 
 ## 源代码
 
 r[kernel-interrupts.sources]
 
-[待投递事件与定时器][machine]、[本地 APIC][lapic]、[KMiri IRQ 调度与派发][irq-scheduler]、[KMiri I/O APIC 模型][ioapic-code]、[KMiri PLIC 模型][plic-code]、[interrupt/v2 设计与进展][interrupt-v2]
+[中断源、挂起与投递][irq]、[程序点注入][points]、[派发、停机与唤醒][scheduler]、[定点注入自测][point-uaf]、[不清设备状态的自测][not-cleared]
 
-[irq-scheduler]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/concurrency/scheduler.rs
-[ioapic-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/ioapic.rs
-[plic-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/plic.rs
-[interrupt-v2]: https://github.com/KMiri-rs/book/blob/ce33297a96a1c232e5b227b340d17de50310dccc/src/interrupt/v2.md
-
-[machine]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/machine.rs
-[lapic]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/lapic.rs
-[nested]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/pass/kmiri/irq-nested-timer.rs
-[bh]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tests/irq-nested-bottom-half/src/lib.rs
+[irq]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/irq.rs
+[points]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/irq_points.rs
+[scheduler]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/concurrency/scheduler.rs
+[nested]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/irq-nested-timer.rs
+[bh]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tests/irq-nested-bottom-half/src/lib.rs
+[switch]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/irq-handler-switches-context.rs
+[point-uaf]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/fail/kmiri/irq-point-in-block-uaf.rs
+[not-cleared]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/irq-line-status-not-cleared.rs

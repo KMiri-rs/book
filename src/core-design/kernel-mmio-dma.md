@@ -1,6 +1,6 @@
 # MMIO、设备总线与 DMA
 
-MMIO 是 CPU 对设备寄存器的访问；DMA 是设备按物理地址读写 RAM。两者经过不同路径，诊断语义也不同。状态符号：√ 已实现，- 未实现，× 不属于 KMiri 目标。
+MMIO 是 CPU 读写设备寄存器，DMA 是设备自己读写内存。两者走不同的路径，报错的含义也不同。状态符号：√ 已实现，- 未实现，× 不属于 KMiri 的目标。
 
 ## 功能清单
 
@@ -8,45 +8,47 @@ r[kernel-mmio-dma.features]
 
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
-| 配置设备物理地址窗口并统一查找/分派 | √ | 仅注册到配置中的设备参与总线分派。 |
-| CPU volatile load/store 访问 MMIO | √ | 有页表时先翻译地址，再按物理设备窗口分派。 |
-| x86 端口 I/O | √ | `kern_miri_port_read` 与 `kern_miri_port_write` 按端口号分派。 |
-| 检查越界窗口、非法访问宽度/类型 | √ | 未建模行为会明确报告 unsupported。 |
-| DMA 按物理地址读写 RAM 中的 Miri allocation | √ | 通过 Miri 访存检查；覆盖 allocation 边界、初始化、mutability 与 aliasing 等。 |
-| DMA 写只读对象、越界或违反借用规则时诊断 | √ | 错误上下文会注明设备地址及 DMA 来源。 |
-| DMA 读取未初始化内存 | - | 当前报告 unsupported，不能把读取结果当作任意硬件值继续执行。 |
-| DMA 范围与方向检查 | √ | 检查设备是否访问了仍在交接期内且方向允许的内存。 |
-| DMA 与 CPU 数据竞争检查 | √ | 设备共同作为独立于各线程的一方记账。裸页不检查数据竞争。 |
-| 任意硬件、通用 QEMU 设备树/总线仿真 | × | 只实现 KMiri 源码中列出的设备模型和语义子集。 |
+| 按配置安放设备寄存器窗口 | √ | 每个设备 0x200 字节，不能重叠。只有配置里写了的设备存在。 |
+| 内核查有哪些设备 | √ | `device_entry` 按地址从小到大给出每个设备的地址和中断线，空插槽也列出来。KMiri 不生成设备树和 ACPI 表。 |
+| CPU 用 volatile 读写访问寄存器 | √ | 有页表时先翻译地址，再看物理地址是否落在设备窗口里。 |
+| 检查访问的宽度和位置 | √ | 对设备窗口做普通读写、访问设备没有的寄存器都会报错。 |
+| 访问既没有内存也没有设备的地址 | √ | 报 UB。 |
+| DMA 范围与方向检查 | √ | 设备只能碰内核用 `dma_map` 交出、方向相符、还没收回的内存。 |
+| DMA 按普通内存访问检查 | √ | 越界、释放后使用、写只读内存、别名、与 CPU 的数据竞争照常报。 |
+| 设备地址转换（IOMMU） | √ | `dma_translation = true` 时设备按内核分配的设备地址访问，查不到登记就被拦下，内存不会被碰到。 |
+| DMA 读取未初始化内存 | - | 报不支持，不把读到的值当作任意硬件值继续执行。 |
+| 端口读写、PCI | × | 机器里没有这类设备。原生用到它们的驱动在移植层被换到 virtio-mmio。 |
+| 任意硬件或通用总线仿真 | × | 只有 [virtio 一族](kernel-virtio.md)。 |
 
 ## MMIO 访问流程
 
 r[kernel-mmio-dma.mmio-access]
 
-CPU 用原生 volatile 读写 MMIO。解释器检查翻译后的物理地址是否命中已注册的设备窗口。命中窗口后，总线将请求交给具体设备的 `access` 实现。窗口以外的访问按内存或无设备响应的地址处理。
+内核照原样做 volatile 读写，KMiri 在这一步拦下来。翻译后的物理地址落在某个设备窗口里，就交给那个设备。落在窗口之外，按内存访问处理。
 
-驱动触及未建模寄存器、特性或访问形式时，应将 unsupported 与内核 UB 分开记录。
+驱动用到了没有建模的寄存器或特性时报「不支持」，要和内核的 UB 分开记录。
 
 ## DMA 访问流程与检查
 
 r[kernel-mmio-dma.dma-checking]
 
-驱动在交出缓冲区时调用 `kern_miri_dma_map(ptr, len, direction)` 暴露指针来源。方向按设备视角编码，0 只读，1 只写，2 双向。收回时用 `kern_miri_dma_unmap(ptr, len)`。越界、方向错误或收回后仍访问都会报 UB。读取未初始化数据则报告 unsupported。
+驱动交出缓冲区时调 `dma_map(daddr, ptr, len, dir)`，收回时调 `dma_unmap(daddr, len)`。`daddr` 是设备用的地址，没有地址转换时就是物理地址。`dir` 按设备的角度写：0 只读，1 只写，2 都可以。两种机器各怎么查、哪些情况报 UB、哪些报用法错，见 [DMA 的语义](kernel-interface-semantics.md#r-ifs.dma)。
 
-设备事件由解释器串行处理。数据竞争检测把所有设备合为独立的一方，设备访问按非原子读写记账。交出缓冲区和写 DMA 设备寄存器建立从线程到设备的同步，收回、读寄存器和 CPU 接收中断建立反向同步。线程对已交出内存的 volatile 或原子访问还会双向同步。普通读写若缺少同步，仍可能与设备发生数据竞争。
+设备访问内存时按非原子访问记账，所有设备合起来是数据竞争检查里的一方。交出内存和写设备寄存器让内核先做的事先于设备，收回内存、读设备寄存器和收到任何一次中断让设备做完的事先于内核。内核对已交出的内存做普通读写、中间又没有这些同步时，报数据竞争。对照[有同步的访问][sync]与[未同步的设备读][race]。
 
-该模型不区分各设备的同步关系，某设备的中断可能掩盖另一设备上的竞争。对照[有同步的访问][sync]与[未同步的设备读][race]，并参阅[内核之外的访问者](kernel-interface.md#r-iface.external)。
+设备之间不分开记账，一个设备的中断可能掩盖另一个设备上的竞争。这只会漏报，不会误报。完整规则见[数据竞争](kernel-interface-semantics.md#r-ifs.race)。
 
 ## 源代码
 
 r[kernel-mmio-dma.sources]
 
-[KMiri 设备总线与 MMIO 分派][bus-code]、[DMA 读写与 allocation 检查][dma-code]、[volatile 访问入口][volatile-code]、[设备来源诊断][diagnostics-code]
+[设备总线与寄存器访问][bus]、[DMA 的登记、检查与访问][dma]、[volatile 访问入口][volatile]、[报错里注明设备][diagnostics]、[访问没交出的内存][not-handed]、[有地址转换时的同一种错误][translation]
 
-[bus-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/bus.rs
-[dma-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/dma.rs
-[volatile-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/intrinsics/mod.rs
-[diagnostics-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/diagnostics.rs
-
-[sync]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/pass/kmiri/dma-map-synchronized.rs
-[race]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/fail/kmiri/dma-map-race-read.rs
+[bus]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/bus.rs
+[dma]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/dma.rs
+[volatile]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/intrinsics/mod.rs
+[diagnostics]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/diagnostics.rs
+[sync]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/dma-map-synchronized.rs
+[race]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/fail/kmiri/dma-map-race-read.rs
+[not-handed]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/fail/kmiri/dma-map-write-not-handed-over.rs
+[translation]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/fail/kmiri/dma-translation-not-handed-over.rs
