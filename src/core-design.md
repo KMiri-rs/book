@@ -2,7 +2,7 @@
 
 本章说明 KMiri 怎样让 Miri 理解内核管理的内存和执行过程。Miri 解释执行 Rust MIR，检查执行路径上的未定义行为；它原本面向普通用户态程序（见[引言](intro.md#r-intro.background)），并不自带物理内存、MMU、内核线程或设备模型。KMiri 通过 Mirch 伪架构、地址/对象映射以及一组内核接口补上这些语义。
 
-实现现状以 KMiri commit [`46313bf`][kmiri] 为准，四个内核的提交号见[内核接口](core-design/kernel-interface.md)。四个内核用到的机制不一样多：星绽和 DragonOS 开页表、有页帧层、能跑多核；Tock 和 BlueOS 的配置关掉页表（`page_table = false`），没有页帧层，分配器管理的内存由机器描述里的 `[[pool]]` 给出，BlueOS 配两个 CPU，Tock 单核。下文说明的是模型提供的语义，不等于完整硬件仿真。
+实现现状以 KMiri commit [`4fd5750`][kmiri] 为准，四个内核的提交号见[内核接口](core-design/kernel-interface.md)。四个内核用到的机制不一样多：星绽和 DragonOS 开页表、有页帧层、能跑多核；Tock 和 BlueOS 的配置关掉页表（`page_table = false`），没有页帧层，分配器管理的内存由机器描述里的 `[[pool]]` 给出，BlueOS 配两个 CPU，Tock 单核。下文说明的是模型提供的语义，不等于完整硬件仿真。
 
 ## 设计思路：Mirch 伪 CPU 架构
 r[core.approach]
@@ -247,42 +247,42 @@ r[core.shims]
 
 接口的全集、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)。
 
-<!-- Permanent source links pinned to KMiri 46313bf and the kernel commits of the kernel-interface chapter. -->
-[kmiri]: https://github.com/KMiri-rs/KMiri/tree/46313bf2b4468b0aef5c44792267edfcf8aa8879
-[phys-config]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/config.rs
-[toml-config]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/config_toml.rs
-[config-toml]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/config_toml.rs
-[physical-memory]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/physical_mem.rs
-[page-table]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/page_table.rs
-[tlb]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/mirch/tlb.rs
-[kernel-object]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/alloc_addresses/kernel_object.rs
-[alloc-addresses]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/alloc_addresses/mod.rs
-[machine]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/machine.rs
-[thread]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/concurrency/thread.rs
-[fi-cpu-reg]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1268-L1318
-[fi-start-cpu]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1319-L1357
-[fi-context]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1427-L1483
-[fi-pages]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1484-L1509
-[fi-object]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1510-L1546
-[fi-pool]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1547-L1566
-[fi-pt]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1597-L1621
-[fi-link-copy]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1622-L1640
-[fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/src/shims/foreign_items.rs#L1691-L1760
-[t-pool-unalloc]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/pool-born-unallocated-page.rs
-[t-copy-uninit]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/kernel-copy-uninit-from-untyped.rs
-[t-tlb-freed]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/tlb-stale-freed-frame.rs
-[t-tlb-stale]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/tlb-stale-entry.rs
-[t-tlb-per-cpu]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/smp-tlb-per-cpu.rs
-[t-context]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/context-create-switch.rs
-[t-switch-freed]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/switch-to-thread-with-freed-stack.rs
-[t-switch-point]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/pass/kmiri/smp-switch-point-every.rs
-[t-cpu-local-race]: https://github.com/KMiri-rs/KMiri/blob/46313bf2b4468b0aef5c44792267edfcf8aa8879/tests/fail/kmiri/smp-cpu-local-race.rs
-[ast-frame-alloc]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/mm/frame/allocator.rs#L335
-[ast-slab]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/mm/heap/slab.rs#L111
-[ast-mm]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/mm/mod.rs
-[ast-task]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/task/mod.rs#L170-L188
-[ast-smp]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/boot/smp.rs#L92
-[ast-cpu-local]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/cpu/local/mod.rs#L270
-[ast-gs]: https://github.com/KMiri-rs/asterinas/blob/30f9f86053ffafb891c448c5b5416582889dee21/ostd/src/arch/miri/cpu/local.rs
+<!-- Permanent source links pinned to KMiri 4fd5750 and the kernel commits of the kernel-interface chapter. -->
+[kmiri]: https://github.com/KMiri-rs/KMiri/tree/4fd57508a4be87eb84c93a83fd48ec03a07d0e46
+[phys-config]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/config.rs
+[toml-config]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/config_toml.rs
+[config-toml]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/config_toml.rs
+[physical-memory]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/physical_mem.rs
+[page-table]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/page_table.rs
+[tlb]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/tlb.rs
+[kernel-object]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/alloc_addresses/kernel_object.rs
+[alloc-addresses]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/alloc_addresses/mod.rs
+[machine]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/machine.rs
+[thread]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/concurrency/thread.rs
+[fi-cpu-reg]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1273-L1323
+[fi-start-cpu]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1324-L1362
+[fi-context]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1432-L1488
+[fi-pages]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1489-L1514
+[fi-object]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1515-L1551
+[fi-pool]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1552-L1571
+[fi-pt]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1602-L1626
+[fi-link-copy]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1627-L1645
+[fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1696-L1765
+[t-pool-unalloc]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/fail/kmiri/pool-born-unallocated-page.rs
+[t-copy-uninit]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/fail/kmiri/kernel-copy-uninit-from-untyped.rs
+[t-tlb-freed]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/fail/kmiri/tlb-stale-freed-frame.rs
+[t-tlb-stale]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/pass/kmiri/tlb-stale-entry.rs
+[t-tlb-per-cpu]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/pass/kmiri/smp-tlb-per-cpu.rs
+[t-context]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/pass/kmiri/context-create-switch.rs
+[t-switch-freed]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/fail/kmiri/switch-to-thread-with-freed-stack.rs
+[t-switch-point]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/pass/kmiri/smp-switch-point-every.rs
+[t-cpu-local-race]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/fail/kmiri/smp-cpu-local-race.rs
+[ast-frame-alloc]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/mm/frame/allocator.rs#L335
+[ast-slab]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/mm/heap/slab.rs#L111
+[ast-mm]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/arch/miri/mm/mod.rs
+[ast-task]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/arch/miri/task/mod.rs#L170-L188
+[ast-smp]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/arch/miri/boot/smp.rs#L92
+[ast-cpu-local]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/cpu/local/mod.rs#L260
+[ast-gs]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/arch/miri/cpu/local.rs
 [tock-config]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/boards/configurations/qemu_rv64_virt/qemu_rv64_virt-kmiri/kmiri.toml
 [blueos-config]: https://github.com/TongmingLAIC/KMiri-rs/blob/bfa65e98f89c0918e1881b49ee16a8c669c1fb11/blueos/kmiri.toml
