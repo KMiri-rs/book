@@ -10,28 +10,34 @@ r[kernel-page-tables.features]
 | --- | :---: | --- |
 | 4 级页表遍历，8 字节 PTE | √ | 按 x86-64 风格页表读取各级项。 |
 | 4 KiB 页与大页地址翻译 | √ | 检查 present 位并计算最终物理地址。 |
-| Asterinas 当前页表根切换 | √ | 内核通过 KMiri shim 设置/切换当前根。 |
-| 页表权限检查（R/W/X、用户/特权） | - | 当前翻译不执行完整访问权限判定。 |
-| 缺页异常进入内核 page-fault handler | - | 翻译失败不等同于硬件缺页路径；不能用来验证缺页处理。 |
-| 页表更新后的映射不变量检查 | - | 不验证内核维护的映射策略与全局一致性。 |
-| TLB、失效指令及跨 CPU TLB shootdown | - | 不缓存翻译，也不模拟失效和 shootdown 竞态。 |
-| 每 CPU 独立页表根 | - | 当前模型不提供 per-CPU CR3/root 语义。 |
+| 每 CPU 独立页表根 | √ | 星绽与 DragonOS 用 `kern_miri_set_root_page_table` 切换当前 CPU 的根。从核启动时继承启动者的根。 |
+| 用户脚本读写权限与缺页 | √ | `user_walk` 逐级检查 present、用户位及写权限。缺页与保护错误由 `user_step` 交给移植层处理。 |
+| 可缺页的内核访存 | √ | 带非空 `fault` 的拷贝、填充和指定原子操作检查映射及写权限，把错误交还内核。 |
+| 所有访存都触发硬件式缺页异常、完整 R/W/X 权限检查 | - | 普通 Rust 访存不会自动转入内核缺页处理程序。 |
+| 页表更新后的全部映射不变量检查 | - | 不验证内核维护的所有映射策略。 |
+| 每 CPU TLB 与跨核失效 | √ | 配置 `[tlb]` 后观察缓存的旧翻译。跨核通知、刷新与同步由内核实现。 |
 | 物理页状态与内核对象映射记账 | √ | 页账本与 Miri allocation 结合，检测页/对象生命周期相关访问问题；不替代页表权限模型。 |
 
 ## 解释
 
 r[kernel-page-tables.interpretation]
 
-KMiri 的页表模拟主要用于把内核虚拟地址访问关联到伪物理内存和对应的 Miri allocation，使 Rust 抽象机能继续检查初始化、边界、借用和数据竞争。它不模拟完整 MMU，因此页表相关测试只有在不依赖缺失权限、缺页、TLB 或每 CPU 根语义时，才能据此判断行为。
+启用分页时，解释器为内核提供启动页表。内核接管后，用当前 CPU 的根将虚拟地址翻译到物理页，再查找对应的 Miri 分配。内核的普通访问、允许缺页的访问和脚本用户访问分别走 `page_walk`、`translate` 和 `user_walk`，三条路径的权限检查不同。
 
-页状态和对象生命周期是相邻但不同的机制：物理页可记录 `Unused`、`Untyped`、`Typed` 等状态；Asterinas 还可通过 shim 同步 heap slot 生命周期。后者可让 Miri 识别 slot 释放后的悬空访问，但不意味着页表模拟增加了权限检查。
+`[tlb]` 为每个 CPU 缓存符合硬件页表规则的翻译。启动页表的特殊映射不缓存，用户脚本直接查页表。设置根本身不刷新缓存，移植层按架构语义调用 `kern_miri_tlb_flush_addr` 或 `kern_miri_tlb_flush_all`。其他核可能仍持有旧翻译，内核需要完成对应的远端失效。
+
+使用过期表项仍会访问旧页帧。如果缓存后该帧已被回收，KMiri 报 UB，否则对该表项发出一次警告。模型不会主动淘汰表项。可对照[两个 CPU 上的独立缓存][per-cpu]和[旧页帧回收后的访问][freed]。
 
 ## 源代码
 
 r[kernel-page-tables.sources]
 
-[KMiri 页表遍历实现][page-table-code]、[物理页和地址映射][physical-memory-code]、[Asterinas Miri 架构接入][asterinas-miri-arch]
+[页表遍历][walk]、[当前 CPU 和页表根][phys]、[快表][tlb]、[用户脚本][user]、[星绽跨核失效测试][shootdown]
 
-[page-table-code]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/page_table.rs
-[physical-memory-code]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[asterinas-miri-arch]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/arch/miri/mod.rs
+[walk]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/page_table.rs
+[phys]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/physical_mem.rs
+[tlb]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/tlb.rs
+[user]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/kmiri_user.rs
+[per-cpu]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/pass/kmiri/smp-tlb-per-cpu.rs
+[freed]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/tests/fail/kmiri/tlb-stale-freed-frame.rs
+[shootdown]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tests/smp-tlb-shootdown/src/lib.rs

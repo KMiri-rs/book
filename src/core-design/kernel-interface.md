@@ -67,7 +67,7 @@ r[iface.primitives.control]
 | `context_switch(id)` | 保存当前上下文，切到 `id` | 上下文切换汇编 | ● | ● | | ● |
 | `jump(pc, regs, nregs)` | 从一个保存下来的 pc 继续执行 | `iret`/`mret` 回到被打断的上下文 | ● | | | ● |
 | `user_step(ctx, pc, prev_ret, out)` | 让用户程序走到下一次陷入（系统调用、缺页、中断、访问内存） | 进用户态的指令与陷入入口汇编 | ● | ● | ● | |
-| `semihosting(op, param)` | 半主机调用，现在只用来退出 | RISC-V 半主机指令序列 | | | ● | ● |
+| `semihosting(op, param)` | [半主机调用][semi]，支持控制台、时钟、命令行与退出 | RISC-V 半主机指令序列 | | | ● | ● |
 
 关着中断停机（`wait_for_interrupt(false)`）时，两种架构的行为不同，解释器按机器描述里有没有 CLINT 或 PLIC 区分。RISC-V 的 `wfi`：有中断挂起就醒来，接着往下执行，等开了中断才进中断入口。x86 的 `cli; hlt`：可屏蔽中断叫不醒，只有 NMI 这类事件可以，而 KMiri 没有这类事件，所以这个 CPU 从此不再运行；所有 CPU 都停下后，这次执行结束。
 
@@ -212,9 +212,10 @@ r[iface.irq-injection]
 
 机器模型照真机发中断：本地 APIC 或 CLINT 的定时器到期、设备完成请求、核间中断。机器描述的 `[irq]` 另有几种注入方式（字段见 [`config_toml.rs`][config-irq]），四个内核都能用：
 
-- **计数注入**：`tick_interval_basic_blocks`（每隔若干基本块）、`inject_at_basic_blocks`（在指定的基本块计数处）、`random_injection_rate`（按概率）。它们都让该 CPU 的本地定时器提前到期：虚拟时间拨到定时器的下次到期时刻，由设备模型照常发出内核写进定时器的那个向量。拨时间是为了让「时钟读数」和「定时器到期」保持一致，内核不会看到中断来了、时间却没到。
-- 计数注入只在一个 CPU 收到过一次定时器自己到期的中断之后，才对它生效：之前内核可能正拿定时器校准频率，提前到期会算错。定时器没开、或它的中断被屏蔽时，计数注入什么也不做。
-- **定点注入** `[[irq.inject]]`：在某个函数的某个基本块的某条语句之前，第 n 次走到时投递。默认（`mode = "raise"`）在该点挂起一个向量，不写向量就是本地定时器在该点到期；`mode = "hold"` 把机器发出的某个向量（核间中断、设备中断）扣下，到该点再投递，最多扣 `max_hold_steps` 步。
+- **计数单位**。默认 `unit = "basic_block"` 按 MIR 基本块计数。设为 `"statement"` 时按 MIR 语句和 terminator 计数，允许在基本块中间投递。下列字段名仍保留 `basic_blocks`。
+- **计数注入**。`tick_interval_basic_blocks` 指定周期，`inject_at_basic_blocks` 指定计数，`random_injection_rate` 指定概率。默认让本地定时器提前到期，虚拟时间同步拨到到期时刻。为避免干扰校准，该 CPU 要先收到一次自然定时中断。停用或屏蔽的定时器不会被催发。
+- **随机向量**。配置非空 `random_vectors` 时，单独命中的随机注入从列表均匀选择向量，不依赖首次定时中断。若同时命中周期或固定计数，优先走本地定时器路径。
+- **定点注入** `[[irq.inject]]`：在指定函数、基本块、语句或 terminator 前，按中断已开启时的有效到达次数投递。处理程序内重新开中断后也可命中。默认（`mode = "raise"`）在该点挂起一个向量，不写向量就是本地定时器在该点到期；`mode = "hold"` 暂缓投递机器产生的指定向量，只有目标 CPU 上已有该向量挂起时才计入到达次数。超过 `max_hold_steps` 会解除暂缓。
 
 <details>
 <summary>源代码</summary>
@@ -253,9 +254,10 @@ r[iface.irq-injection]
 [fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/foreign_items.rs#L1696-L1765
 [kernel-object]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/alloc_addresses/kernel_object.rs
 [dma-rs]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/dma.rs#L1-L42
-[config-irq]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/config_toml.rs#L607-L700
+[config-irq]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/config_toml.rs#L600-L700
 [ast-arch]: https://github.com/KMiri-rs/asterinas/tree/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/arch/miri
 [dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/510883739fc6018e8eb56dac49e313d4b4611df7/kernel/src/arch/kmiri/kmiri.rs
 [tock-arch]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/arch/kmiri/src/machine.rs
 [bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/2f377752128a41bc155083ab28068eb2d7b9557e/kernel/kernel/src/arch/kmiri/mod.rs
 [bos-notify]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/2f377752128a41bc155083ab28068eb2d7b9557e/kernel/kernel/src/allocator/notify.rs
+[semi]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/shims/semihosting.rs

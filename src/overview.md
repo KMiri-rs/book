@@ -25,50 +25,29 @@ KMiri 是基于 Miri 的 Rust 内核执行与检查环境：为选定的内核�
 
 r[overview.kernel.roadmap]
 
-| Rust 内核 | 宏内核/微内核 | 适配目标 | 现有成果 |
-| --- | --- | --- | --- |
-| 星绽（Asterinas） | **[Framekernel（框架内核）][framekernel]** | 页分配与回收、映射更新、任务调度、每 CPU 数据、中断与多核。 | 已对接页事件、根页表与任务切换；[init 用例][init-case]包含任务创建和让出。页释放通知仍有缺口；当前[仅启用一个 CPU][single-cpu]。 |
-| TockOS | **[微内核][tock-microkernel]** | 板级初始化、进程调度、系统调用、中断与内存保护。 | 已有 [Miri 入口][tock-miri-entry]和[无分页配置][tock-no-paging]；已运行初始化与十轮无中断主循环，以主动 panic 结束。 |
-| BlueOS | 待确认（[官方资料][blueos-doc]未明确宏／微分类） | 原初始化、分配器、调度与同步；真实上下文切换、中断与多核。 | 已有 GN 构建及[启动适配][blueos-boot-adapt]；已有原初始化、十轮空闲调度、正常退出的运行记录，限单核，无真实上下文切换。 |
+以下为[总仓库 fdac11c][root] 固定的源码和配置。表中列出可以从代码核对的执行路径，测试结果需另附具体运行记录。四个内核共用[内核接口与移植规范](core-design/kernel-interface.md#r-iface.porting)。
 
-[framekernel]: https://github.com/KMiri-rs/asterinas/blob/e255c1ed5550dc2965c535c824f17f9f353fc31e/README.md#L60-L66
-[init-case]: https://github.com/KMiri-rs/KMiri/blob/33963c7ebde744f52657d4205b39e42a9bbefd23/tests/init/src/lib.rs#L7-L19
-[single-cpu]: https://github.com/KMiri-rs/asterinas/blob/e255c1ed5550dc2965c535c824f17f9f353fc31e/ostd/src/arch/miri/boot/smp.rs#L6-L12
-[tock-microkernel]: https://github.com/tock/book/blob/760025b0d8a1d5ff14d6015c1c50ac4e30490923/src/doc/overview.md#L9-L27
-[tock-miri-entry]: https://github.com/KMiri-rs/tock/blob/b07f8a811d7fc6317f6a77ea0b066d8ecf80134c/boards/qemu_rv64_virt/src/main.rs#L163-L176
-[tock-no-paging]: https://github.com/KMiri-rs/tock/blob/b07f8a811d7fc6317f6a77ea0b066d8ecf80134c/boards/qemu_rv64_virt/kmiri.toml#L1-L20
-[blueos-doc]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/8ff38027d595c29323c759aa6ae244437bf48292/README.md#L5-L27
-[blueos-boot-adapt]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/8ff38027d595c29323c759aa6ae244437bf48292/kernel/src/miri_boot.rs#L74-L92
+| 内核与目标 | 入口和可观察路径 | 验证边界 |
+| --- | --- | --- |
+| 星绽（Asterinas，x86-64 框架内核） | [OSDK 测试内核][init]创建任务并让出 CPU。[从核启动][ap]和[跨核 TLB 失效用例][shootdown]使用各自的栈和页表上下文。 | 单核初始化、SMP 测试和完整内核运行分别统计。 |
+| DragonOS（x86-64） | [启动脚本与配置][dragon]从内核入口运行到 init，支持 initramfs 或 VirtIO 块设备。可选双核配置，用户态用系统调用脚本驱动。 | 内核运行原生 Rust 系统调用路径，用户程序的机器指令不参与解释。 |
+| Tock（RV32/RV64 微内核） | [KMiri 板][tock]在无分页模式下复用原生板级初始化，接入 CLINT、PLIC、UART。应用脚本通过 [PMP 与 trap 适配][riscv]进入内核。 | 空板没有后续可唤醒事件时会停在等待中断处。检验应用路径需要加载对应应用和脚本。 |
+| BlueOS（RV64） | [GN 构建入口][blueos]使用内核自己的分配器和调度器。[机器配置][bos-config]启用两个 hart，[启动宏][bootstrap]启动从核并接入上下文切换。 | 逐项核对选中的内核测试、实际执行的核和终止原因。 |
 
-<details>
-<summary>源码基线</summary>
-
-* KMiri 总仓库：`33963c7ebde744f52657d4205b39e42a9bbefd23`
-* 解释器：`af87bdb338e347872bc2429308e2865901488bfb`
-* 星绽：`e255c1ed5550dc2965c535c824f17f9f353fc31e`
-* TockOS：`b07f8a811d7fc6317f6a77ea0b066d8ecf80134c`
-* BlueOS：见 [snapshot.xml][blueos-snapshot]
-
-</details>
-
-[blueos-snapshot]: https://github.com/KMiri-rs/KMiri/blob/33963c7ebde744f52657d4205b39e42a9bbefd23/vivo-blueos/snapshot.xml#L8-L20
+Rust for Linux 的[单测与 doctest](appendix/rust-for-linux.md)需要单独说明外部 C 代码的处理方式。Redox 的 [RMM 示例][redox]使用 `EmulateArch`。这两类模块路径不能证明整个内核已经在 KMiri 下启动。
 
 ### 构建入口
 
-* **星绽**：安装解释器与 OSDK 后，从 `tests/init` 执行 `OSDK_LOCAL_DEV=1 cargo osdk miri test`，见[运行步骤][asterinas-run-steps]。
-* **TockOS**：从总仓库执行 `make -C tock/boards/qemu_rv64_virt` 编译板级内核，见[构建目标][tock-build-target]。
-* **BlueOS**：从 `vivo-blueos` 执行 `make miri_boot`，其[构建目标][blueos-build-target]先生成带 MIR 的依赖，再复用 GN 编译参数解释内核；另有[基础库／分配器测试][blueos-lib-alloc-test]与[内核测试][blueos-kernel-test]入口。
+见[运行与调试](running-and-debugging.md)。OSDK 负责构建星绽的测试内核，其他内核使用自己的构建入口。各入口最终需要将目标架构的 MIR、机器配置和运行参数交给同一版本的 KMiri。
 
-[asterinas-run-steps]: https://github.com/KMiri-rs/KMiri/blob/33963c7ebde744f52657d4205b39e42a9bbefd23/README.md#L82-L94
-[tock-build-target]: https://github.com/KMiri-rs/tock/blob/b07f8a811d7fc6317f6a77ea0b066d8ecf80134c/boards/Makefile.common#L245-L265
-[blueos-build-target]: https://github.com/KMiri-rs/KMiri/blob/33963c7ebde744f52657d4205b39e42a9bbefd23/vivo-blueos/Makefile#L132-L172
-[blueos-lib-alloc-test]: https://github.com/KMiri-rs/KMiri/blob/33963c7ebde744f52657d4205b39e42a9bbefd23/vivo-blueos/Makefile#L110-L125
-[blueos-kernel-test]: https://github.com/KMiri-rs/KMiri/blob/33963c7ebde744f52657d4205b39e42a9bbefd23/vivo-blueos/Makefile#L176-L185
-
-页表路径只适用于启用分页的内核；无分页或 MPU 配置按各自的地址访问与内存保护机制适配。内存、页表与执行模型见[核心设计][core-memory]。
-
-[core-memory]: core-design.md#r-core.memory
-
-## 外部集成关系
-
-[说明与 Asterinas / OSDK / Rust nightly / 测试工程之间的关系和边界。]
+[root]: https://github.com/TongmingLAIC/KMiri-rs/tree/fdac11c7356f33fa173c9fa8f0e865ccdc3102be
+[init]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tests/init/src/lib.rs
+[ap]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/arch/miri/boot/smp.rs
+[shootdown]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tests/smp-tlb-shootdown/src/lib.rs
+[dragon]: https://github.com/KMiri-rs/DragonOS/blob/510883739fc6018e8eb56dac49e313d4b4611df7/tools/kmiri/README.md
+[tock]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/boards/configurations/qemu_rv64_virt/qemu_rv64_virt-kmiri/README.md
+[riscv]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/arch/kmiri/README.md
+[blueos]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/blueos/README.md
+[bos-config]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/blueos/kmiri.toml
+[bootstrap]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/2f377752128a41bc155083ab28068eb2d7b9557e/kernel/kernel/src/arch/kmiri/mod.rs
+[redox]: https://github.com/KMiri-rs/Redox/blob/f01a561d85a2e02e90e997f81241cce938c56354/rmm/src/main.rs

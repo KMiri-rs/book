@@ -13,7 +13,7 @@ Rust 内核本来就要支持多种 CPU 架构，通常把与硬件相关的代�
 
 ![内核在真实硬件上与在 KMiri 中运行的分层对照](images/core-layers.svg)
 
-这样一来，架构层以外的内核代码（内存管理、页表管理、调度器等）尽量保持原样，并在 Miri 中解释执行。需要替换或接入的部分主要是无法由 Miri 执行的汇编、CPU 状态和硬件事件。四个内核按同一条[移植规范](core-design/kernel-interface.md#r-iface.porting)接入：一处切换点选中这个架构层（星绽叫 `arch/miri`，其余三个叫 `arch/kmiri`），架构层用 KMiri 的原语实现内核自己的 arch 接口，再在分配器边界和 DMA 交出、收回处插通知。各内核的适配进度见[适配路线图](overview.md#r-overview.adaptation)。
+这样一来，架构层以外的内核代码（内存管理、页表管理、调度器等）尽量保持原样，并在 Miri 中解释执行。需要替换或接入的部分主要是无法由 Miri 执行的汇编、CPU 状态和硬件事件。四个内核按同一条[移植规范](core-design/kernel-interface.md#r-iface.porting)接入：一处切换点选中这个架构层（星绽叫 `arch/miri`，其余三个叫 `arch/kmiri`），架构层用 KMiri 的原语实现内核自己的 arch 接口，再在分配器边界和 DMA 交出、收回处插通知。各内核的适配进度见[适配路线图](overview.md#r-overview.kernel.roadmap)。
 
 Mirch 需要替代真实硬件提供几项能力，下表也是本章其余各节的顺序：
 
@@ -23,13 +23,13 @@ Mirch 需要替代真实硬件提供几项能力，下表也是本章其余各�
 | 分配页、决定页的用途、回收页 | 不知道一页现在能不能用、用来存什么 | [页状态跟踪](#r-core.page-state)：为每个页帧记录状态，由内核通知变化 |
 | 用页表把虚拟地址映射到物理地址 | 只有一种地址，没有翻译这一步 | [页表模型](#r-core.page-table)：按内核设置的页表翻译地址 |
 | 在自己管理的内存上创建对象 | 对象只能由 Rust 运行时创建 | [地址感知的分配](#r-core.allocation)：把内核交出的块和对象变成落在指定地址的 Miri 分配 |
-| 注入中断并运行设备/定时器路径 | 没有内核 IRQ、虚拟时间或设备寄存器语义 | 受限的 IRQ、虚拟时钟和设备模型；详见[中断设计](interrupt/v2.md)、[SMP 设计](smp/design.md)及[机制支持清单](roadmap/2026-12-07.md) |
+| 注入中断并运行设备/定时器路径 | 没有内核 IRQ、虚拟时间或设备寄存器语义 | 受限的 IRQ、虚拟时钟和设备模型；详见[中断模拟](core-design/kernel-interrupts.md)、[SMP](core-design/kernel-smp.md)及[定时器](core-design/kernel-timers-events.md) |
 | 创建线程并在线程间切换 | 只认识 pthread 这类用户态接口 | [内核线程模型](#r-core.thread)：内核通知创建与切换 |
 | 在多个 CPU 上运行、使用 CPU-local 数据 | 没有 CPU 的概念 | [SMP 与 CPU-Local](#r-core.smp)：模拟多个 CPU |
 
 内核调用的全部接口、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)。
 
-这些设计合在一起，决定了内核用一个地址访问内存时会发生什么。有页表的配置中，KMiri 先按执行这次访问的 CPU 的根页表把虚拟地址翻译为物理地址，配置了 `[tlb]` 时先查这个 CPU 的快表；无页表配置按身份地址处理。之后按物理地址找到所在的 Miri 分配：内核声明的对象或块、`[[kalloc]]` 区域、`[[pool]]`，或者解释器自己的对象（栈变量、static、启动页表）。找到分配后，访问照常接受 Miri 的全部检查。没分配的页帧、非 RAM 区域、已释放的对象和设备窗口各走不同的诊断路径。普通访问查不到映射时报成悬空访问，不模拟成缺页异常交给内核；只有带 `fault` 参数的整块内存操作会在缺页处停下，把缺页交回内核（见[整块内存操作](core-design/kernel-interface.md#r-iface.primitives.bulk)）。根页表、页帧状态和对象生命周期由内核及配置提供。
+这些设计合在一起，决定了内核用一个地址访问内存时会发生什么。有页表的配置中，KMiri 先按执行这次访问的 CPU 的根页表把虚拟地址翻译为物理地址，配置了 `[tlb]` 时先查这个 CPU 的快表；无页表配置按身份地址处理。之后按物理地址找到所在的 Miri 分配：内核声明的对象或块、`[[kalloc]]` 区域、`[[pool]]`，或者解释器自己的对象（栈变量、static、启动页表）。找到分配后，访问照常接受 Miri 的全部检查。没分配的页帧、非 RAM 区域、已释放的对象和设备窗口各走不同的诊断路径。普通访问查不到映射时报成悬空访问，不模拟成缺页异常交给内核；带非空 `fault` 参数的整块操作与原子操作可把缺页交回内核，脚本用户访问也有独立的缺页路径（见[整块内存操作](core-design/kernel-interface.md#r-iface.primitives.bulk)）。根页表、页帧状态和对象生命周期由内核及配置提供。
 
 ## 伪物理内存
 r[core.memory]
@@ -48,7 +48,7 @@ r[core.memory.design]
 
 KMiri 主要扩展对象地址解析与创建来源：对象可以落在伪物理内存的指定地址；内核通过内存记账原语声明页帧、块和对象的生命周期。Miri 仍负责对象内存访问的初始化、边界、provenance、借用和数据竞争检查。
 
-伪物理内存的大小、内核代码区的划分，以及内核代码区映射到的虚拟地址，都可以在配置文件中调整，以适应不同内核的地址布局。
+`total_mem_size` 指定物理地址上限。`cpu_local_size` 改变 CPU-local 段及内核代码区的大小。启用分页时，`kernel_code_in_linear_map` 可将镜像从默认内核基址切换到线性映射基址。这两个基址由 `PhysConfig` 定义。
 
 ### 实现
 r[core.memory.implementation]
@@ -122,7 +122,7 @@ r[core.page-table.design]
 
 **地址翻译。** 内核把一个整数地址当作指针使用时（例如由物理地址换算出虚拟地址再访问），KMiri 按执行这次访问的 CPU 的根页表逐级查找，得到物理地址，再进入页帧状态和分配的查找。
 
-**快表。** 真实 CPU 会缓存地址翻译结果，内核改了映射后要在每个可能缓存过的 CPU 上冲刷（x86 的 `invlpg`、重写 CR3）。机器描述里写了 `[tlb]` 时，每个 CPU 有自己的快表：用过的翻译都缓存下来，直到内核调用 `kern_miri_tlb_flush_addr` 或 `kern_miri_tlb_flush_all` 冲掉。经过一个页表已经不再支持的旧表项访问，和硬件一样落到旧页帧上；旧页帧在缓存之后被回收的，报 UB（那块内存已经或随时会归别人），否则报一次警告。
+**快表。** 真实 CPU 会缓存地址翻译结果，内核改了映射后要在每个可能缓存过的 CPU 上冲刷（x86 的 `invlpg`、重写 CR3）。机器描述里写了 `[tlb]` 时，每个 CPU 有自己的快表：满足硬件页表规则的内核翻译会缓存下来，直到内核调用 `kern_miri_tlb_flush_addr` 或 `kern_miri_tlb_flush_all` 冲掉。经过一个页表已经不再支持的旧表项访问，和硬件一样落到旧页帧上；旧页帧在缓存之后被回收的，报 UB（那块内存已经或随时会归别人），否则报一次警告。
 
 ### 实现
 r[core.page-table.implementation]

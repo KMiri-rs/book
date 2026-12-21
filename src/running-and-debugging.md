@@ -1,27 +1,68 @@
 # 运行与调试
 
-## 环境准备
+## 选择工具链和入口
 
-[Rust nightly / kmiri 分支 / Asterinas 与 OSDK 版本约束]
+下面的命令从[聚合仓库][repo]根目录执行，假定已检出 `kmiri` 和所选内核，并已满足对应项目的构建依赖。使用[根目录固定的 nightly][toolchain]及其 rust-src、rustc-dev 和 llvm-tools-preview 组件。子项目可能覆盖工具链，在实际运行目录核对 `rustup show active-toolchain` 与 `rustc -Vv`。
 
-## 基本运行步骤
+使用本项目的 Miri fork。需要安装时，`(cd kmiri && ./miri install)` 会将解释器和 cargo-miri 安装到选中的工具链。星绽还需要配套 OSDK，可用[安装脚本][install]一起安装两者。确认实际使用的 `miri` 和 `cargo-miri` 来自这次构建。以下例子各自独立。
 
-[补充：如分支、环境变量与命令参数随版本变化时的说明。]
+### 星绽测试内核
 
-## MIR Debugger 使用
+`tests/init` 使用[共用机器描述][asterinas]。进入 `miri_main` 后创建任务，观察新任务的打印以及 `yield_now` 返回后的输出。需要多核或特定设备的用例应使用自己的机器配置，参见[测试目标][make]。
 
-### 界面 Pane 说明
+```bash
+(cd tests/init && OSDK_LOCAL_DEV=1 \
+  MIRIFLAGS="-Zkmiri-toml=$PWD/../asterinas.toml -Zmiri-permissive-provenance -Zmiri-tree-borrows" \
+  cargo osdk miri test)
+```
 
-[填写各 pane 的数据来源和用途。]
+### DragonOS
 
-### 快捷键
+[运行脚本][dragon]构建 initramfs 并指定自定义 target、sysroot 和配置。下面选择单核路径。核对 init 脚本中的系统调用及其结果，启动日志只能证明早期初始化已经执行。
 
-[填写键位表。]
+```bash
+(cd DragonOS && bash tools/kmiri/run.sh tools/kmiri/kmiri.toml)
+```
 
-### 执行模式与断点
+### Tock
 
-[填写 continue/step/break/stop target 等行为定义。]
+以下为 [RV64 空板][board]，需要选中工具链包含对应的裸机目标库。没有应用和后续设备事件时，控制台输出后可能出现 `all started CPUs are halted`。验证进程与 grant 还要提供应用镜像和用户脚本。
 
-## 常见问题排查
+```bash
+(cd tock/boards/configurations/qemu_rv64_virt/qemu_rv64_virt-kmiri && \
+  MIRI_SYSROOT="$(rustc --print sysroot)" \
+  MIRIFLAGS="-Zkmiri-toml=$PWD/kmiri.toml -Zmiri-permissive-provenance" \
+  cargo miri run --target riscv64imac-unknown-none-elf)
+```
 
-[给出 5~10 条常见错误与修复建议。]
+### BlueOS
+
+按 [BlueOS 说明][blueos]在 `blueos/` 完成一次 `./run.sh setup` 及 `./run.sh build`。从 `./run.sh list` 选取测试全名，设置 `TEST_NAME` 后执行单项测试。
+
+```bash
+(cd blueos && BLUEOS_MIRI_TEST_FILTER="--exact ${TEST_NAME:?}" ./run.sh test)
+```
+
+[测试脚本][runner]依据 UB 数量设置退出状态。另查日志内的用例名、`[       OK ]` 和 `end: done`，以免把零命中、panic、超时或 unsupported 当成通过。
+
+## 如何读结果
+
+- 同时记录源码提交、目标、机器描述、脚本输入和实际参数。上述星绽命令启用 Tree Borrows，DragonOS 和 BlueOS 脚本默认传入 `-Zmiri-disable-stacked-borrows`，借用检查覆盖不同。区分内核断言失败、解释器 UB 报告、未建模操作与工具自身错误。
+- 重放并发问题时分别记录 Miri 种子、`[smp]` 的 CPU 数量、seed 和 switch_rate，以及 `[irq]` 的 random_seed、计数单位和注入点。`[irq]` 下启用 `trace = true` 可检查注册与派发，`list_points` 可定位候选程序点。
+- 无法进入内核时先检查 target、sysroot 和 `-Zkmiri-toml` 的绝对路径。裸机 `#![no_main]` 的入口解析见 [entry_fn][entry]。核对导出的 `miri_start` 是否为安全 Rust ABI，并检查固定符号与链接段是否匹配本次原生镜像。
+
+## MIR Debugger
+
+在现有解释器参数中追加 `--debugger`，保留原有机器配置和检查选项。用 `/` 搜索函数或源码行，`n` 单步，`c` 继续，`b` 回看已记录的快照。回看历史不会回滚解释器。Unix 下调试器把标准错误重定向到 [`miri_diagnostics.txt`][diagnostics]，重跑前保留需要的诊断。
+
+[repo]: https://github.com/TongmingLAIC/KMiri-rs/tree/fdac11c7356f33fa173c9fa8f0e865ccdc3102be
+[toolchain]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/rust-toolchain.toml
+[install]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tool/install_miri_osdk.sh
+[asterinas]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tests/asterinas.toml
+[make]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/Makefile
+[dragon]: https://github.com/KMiri-rs/DragonOS/blob/510883739fc6018e8eb56dac49e313d4b4611df7/tools/kmiri/run.sh
+[board]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/boards/configurations/qemu_rv64_virt/qemu_rv64_virt-kmiri/README.md
+[blueos]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/blueos/README.md
+[runner]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/blueos/run.sh
+[entry]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/eval.rs
+[diagnostics]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/bin/miri.rs
