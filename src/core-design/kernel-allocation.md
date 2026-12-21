@@ -1,6 +1,6 @@
 # 内核内存分配建模
 
-KMiri 要检查内核分配出的对象，首先要知道内存在哪、何时交给调用方、何时归还 allocator。本文分两部分说明：先介绍通用建模思路，再说明 Asterinas、BlueOS 和 Tock 各自采用的接入方式。
+KMiri 要检查内核分配出的对象，首先要知道内存在哪、何时交给调用方、何时归还 allocator。本文分两部分说明：先介绍通用建模思路，再说明 Asterinas、DragonOS、BlueOS 和 Tock 各自采用的接入方式。
 
 ## KMiri 如何解释内核分配
 
@@ -30,7 +30,7 @@ sequenceDiagram
     Caller->>KMiri: 对象读写接受边界、初始化、借用和数据竞争检查
 
     Caller->>Adapter: dealloc(ptr, Layout)
-    Adapter->>KMiri: object_died(ptr, Layout)
+    Adapter->>KMiri: object_died_layout(ptr, size, align)
     KMiri-->>Adapter: 结束对象并返回 allocator 可用的地址指针
     Adapter->>Allocator: 归还这块内存
 ```
@@ -61,7 +61,7 @@ r[kernel-allocation.lifecycle-notifications]
 
 具体能否报告 UB 仍取决于测例是否执行到了相关分配、释放和失效访问，也取决于当前启用的 Miri 借用模型。固定地址 backing 本身不能替代对象生命周期通知。
 
-## 三个内核的接入特点
+## 四个内核的接入特点
 
 r[kernel-allocation.kernel-adaptations]
 
@@ -71,7 +71,7 @@ r[kernel-allocation.asterinas]
 
 Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在两个边界建模：
 
-1. OSTD frame allocator 分配、释放物理页时，通过 `kern_miri_alloc_pages` / `kern_miri_dealloc_pages` 通知 KMiri。页改作 slab、页表等用途时，可通过 `kern_miri_retype_pages` 登记类型和 slot 布局。
+1. OSTD frame allocator 分配、释放物理页时，通过 `kern_miri_alloc_pages` / `kern_miri_dealloc_pages` 通知 KMiri。页帧起初为裸内存。交给 slab、页表等作为 Rust 分配时调用 `kern_miri_pool_born`，保留页帧原有的字节与初始化状态。块结束而页帧仍保留时，用 `kern_miri_pool_died` 交回裸页。
 2. OSTD 的 `GlobalAlloc::alloc` 从 slab 或 large-slot heap 拿到地址后，在交给调用方前调用 `kern_miri_object_born(ptr, layout.size(), layout.align())`。释放时在内存交回 heap allocator 前调用 `kern_miri_object_died_layout`。
 
 第二层是近期补充的内核 heap tracking：Miri allocation 的大小和对齐按 Rust 实际 `Layout` 建立，而不是按整个 slab 页或 slot 容量建立。因此，页仍被 allocator 使用时，页内一个已释放对象仍能结束自己的 Miri allocation。slab 与 large allocation 都经过 `GlobalAlloc` 的对象通知路径。
@@ -79,6 +79,12 @@ Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在
 释放顺序也有意义：Asterinas 先结束对象，再将 slot 归还 allocator。这样旧对象不会在 allocator 已开始复用该地址时仍被 KMiri 当作活对象；allocator 后续操作通过仅携带地址的指针访问空闲结构。
 
 **适合检查：** 物理页状态问题、heap use-after-free、错误释放布局、对象越界，以及 Miri 借用模型能识别的内存错误。具体覆盖仍取决于测试执行路径。
+
+### DragonOS 的页块和虚拟连续对象
+
+r[kernel-allocation.dragonos]
+
+DragonOS 将分配出来的页帧立即作为 Rust 内存使用。`pages_born` 先按物理地址和页数通知 `alloc_pages`，再用线性映射中的指针和字节数通知 `pool_born`。slab 在块内交付小对象。`vmalloc` 的虚拟连续区域可以跨越不连续的物理页帧，用 `vmap_born` 和 `vmap_died` 记录这段映射的对象边界。
 
 ### BlueOS：无 MMU 的 DRAM pool 加对象通知
 
@@ -98,27 +104,26 @@ KMiri 将 pool 作为覆盖 allocator 可管理区域的后备 allocation，再�
 
 **与 Asterinas 的区别：** BlueOS 这条路径用 pool 描述无 MMU 的 allocator backing，不走 Asterinas 的页表翻译和物理页对象映射；同时 BlueOS 当前接入还显式封装了 realloc 生命周期通知。
 
-### Tock：固定地址内存区，不是逐对象 heap tracking
+### Tock 的应用内存与 grant
 
 r[kernel-allocation.tock]
 
-当前固定的 Tock `qemu_rv64_virt` KMiri 板同样设置 `page_table = false`。板级 `kmiri.toml` 用 `[[kalloc]]` 描述 app image（`_sapps.._eapps`）、app RAM（`_sappmem.._eappmem`）以及 UART、CLINT、VirtIO MMIO、PLIC 等地址区。启动代码通过 linker symbols 取得 app image 和 app memory，并把它们交给 `load_processes`。
+以 RV64 的 KMiri 板为例。`page_table = false` 时，`[[kalloc]]` 为应用镜像区和设备寄存器块提供固定地址的分配。`_sappmem.._eappmem` 则是 `[[pool]]` 声明的 `AppMem`。加载应用后，内核从中划出进程内存。
 
-这为 KMiri 提供固定地址的内存 backing，让解释执行中的内核代码能够访问这些区域并接受相应的访存检查。但在当前 Tock checkout 中，没有找到 `object_born/died/realloc` 一类逐对象 allocator 通知，也没有用 `[[pool]]` 表示 allocator 管理区的配置。因此目前能确认的是固定区域/地址布局建模，不能据此声称 Tock heap、process allocator 或 grant region 已按每次分配/释放进行对象生命周期跟踪。
-
-当前芯片适配还在 Miri 配置下短路 pending IRQ 和 sleep 路径。这里的描述限定于本页引用的 Tock commit；后续若加入 heap、process memory growth 或 grant allocator hooks，应更新本文并补充对应生命周期测例。
+`ProcessStandard` 从进程内存顶端划出 grant 指针表、upcall 队列、进程结构和各个 grant。它通过 `object_notify::born` 取得各对象的指针，回收 grant 时用 `object_notify::died` 结束对应分配。空板启动不会覆盖这些应用路径。
 
 ## 总结
 
 r[kernel-allocation.summary]
 
-KMiri 的通用思路是把 allocator 看作黑盒保留原样，在分配边界将内核对象生命周期同步给 Miri。三种内核的差异主要在于 allocator backing 和 hook 的粒度：
+KMiri 的通用思路是把 allocator 看作黑盒保留原样，在分配边界将内核对象生命周期同步给 Miri。四种内核的差异主要在于 allocator backing 和 hook 的粒度：
 
 | 内核 | backing 建模 | 对象分配生命周期 | realloc |
 | --- | --- | --- | --- |
-| Asterinas | 物理页状态 + 页表地址翻译 | GlobalAlloc 按实际 `Layout` 通知 | 当前接入未展示专门的 allocator realloc hook |
+| Asterinas | 物理页状态 + 页表地址翻译 | GlobalAlloc 按实际 `Layout` 通知 | 无专用 realloc 通知 |
+| DragonOS | 页帧分配后立即建块 | slab 对象按布局通知，vmalloc 另记虚拟连续对象 | 无专用 realloc 通知 |
 | BlueOS | 无 MMU DRAM `[[pool]]` | allocator hooks 按实际 block 通知 | 有 begin/end 通知 |
-| Tock | 固定 `[[kalloc]]` 地址区域 | 当前未发现逐对象 hook | 当前未发现 KMiri realloc hook |
+| Tock | 应用内存 `[[pool]]` 与固定 `[[kalloc]]` 区域 | 进程结构、队列和 grant 等按对象通知 | 无专用 realloc 通知 |
 
 因此，固定内存区解决的是“地址落在哪里、可访问范围多大”；对象 born/died 通知解决的是“某次分配什么时候开始、什么时候结束”。后者是让 KMiri 检测 allocator 复用后 UAF 等错误的关键。
 
@@ -126,20 +131,21 @@ KMiri 的通用思路是把 allocator 看作黑盒保留原样，在分配边界
 
 r[kernel-allocation.sources]
 
-[Asterinas OSTD GlobalAlloc][asterinas-heap]、[Asterinas heap shim 声明][asterinas-shims]、[Asterinas 物理页 allocator 通知][asterinas-frames]、[KMiri 对象生命周期实现][kmiri-object]、[KMiri 页状态与地址映射][kmiri-physical-memory]。
+- 解释器的[对象生命周期][object]和[物理页状态][phys]。
+- 星绽的[页帧分配][frames]、[slab][slab]和[全局堆][heap]。
+- DragonOS 的[分配器通知][notify]和[虚拟连续分配][vmap]。
+- BlueOS 的[池配置][pool]和[分配器通知封装][blueos]。
+- Tock 的[板级配置][board]、[进程内存分配][process]和[对象通知][tock]。
 
-[BlueOS allocator 通知封装][blueos-notify]、[BlueOS allocator 调用点][blueos-allocator]、[BlueOS pool 配置][blueos-kmiri-config]。
-
-[Tock KMiri 地址配置][tock-kmiri-config]、[Tock app memory 加载路径][tock-board-main]、[Tock KMiri 芯片适配][tock-chip]。
-
-[asterinas-heap]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/heap/mod.rs
-[asterinas-shims]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/arch/miri/mod.rs
-[asterinas-frames]: https://github.com/KMiri-rs/asterinas/blob/f1c77e7827f9c7fe256ce73dea0bed2a1d70a13b/ostd/src/mm/frame/allocator.rs
-[kmiri-object]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/alloc_addresses/kernel_object.rs
-[kmiri-physical-memory]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/physical_mem.rs
-[blueos-notify]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/1572306ef54c46293fc03b214daf73924082c4d4/kernel/kernel/src/allocator/notify.rs
-[blueos-allocator]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/1572306ef54c46293fc03b214daf73924082c4d4/kernel/kernel/src/allocator/mod.rs
-[blueos-kmiri-config]: https://github.com/KMiri-rs/KMiri-rs/blob/a4373f95939b8f80cb8b73d80a98ffa28b79a3c2/blueos/kmiri.toml
-[tock-kmiri-config]: https://github.com/KMiri-rs/tock/blob/74e3a62bcf48eee4d4f7bb95e4f493871e4ed629/boards/qemu_rv64_virt/kmiri.toml
-[tock-board-main]: https://github.com/KMiri-rs/tock/blob/74e3a62bcf48eee4d4f7bb95e4f493871e4ed629/boards/qemu_rv64_virt/src/main.rs
-[tock-chip]: https://github.com/KMiri-rs/tock/blob/74e3a62bcf48eee4d4f7bb95e4f493871e4ed629/chips/qemu_rv64_virt_chip/src/chip.rs
+[object]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/alloc_addresses/kernel_object.rs
+[phys]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/physical_mem.rs
+[frames]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/mm/frame/allocator.rs
+[slab]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/mm/heap/slab.rs
+[heap]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/mm/heap/mod.rs
+[notify]: https://github.com/KMiri-rs/DragonOS/blob/510883739fc6018e8eb56dac49e313d4b4611df7/kernel/src/arch/kmiri/kmiri.rs
+[vmap]: https://github.com/KMiri-rs/DragonOS/blob/510883739fc6018e8eb56dac49e313d4b4611df7/kernel/src/mm/vmalloc.rs
+[pool]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/blueos/kmiri.toml
+[blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/2f377752128a41bc155083ab28068eb2d7b9557e/kernel/kernel/src/allocator/notify.rs
+[board]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/boards/configurations/qemu_rv64_virt/qemu_rv64_virt-kmiri/kmiri.toml
+[process]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/kernel/src/process_standard.rs
+[tock]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/kernel/src/object_notify.rs

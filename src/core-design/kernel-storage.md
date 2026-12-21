@@ -9,6 +9,7 @@ r[kernel-storage.features]
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | VirtIO block sector read/write | √ | 512-byte sector；请求通过 VirtIO queue 和 DMA buffer 完成。 |
+| VirtIO block 初始镜像 | √ | 可用 `file` 加载原始磁盘镜像。写入留在内存，不回写镜像。 |
 | VirtIO block 可配置虚拟延迟 | √ | 支持即时或延迟完成，不模拟物理磁盘时延分布。 |
 | Intel CFI flash 读数组与状态寄存器 | √ | flash 数组由配置的内存区域/镜像提供。 |
 | CFI 单字编程和块擦除 | √ | 设备写入通过 KMiri 内存检查路径。 |
@@ -22,6 +23,6 @@ r[kernel-storage.sources]
 
 [VirtIO block 模型][virtio-block]、[CFI flash 模型][pflash-code]、[DMA 内存操作][dma-code]
 
-[virtio-block]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/virtio_blk.rs
-[pflash-code]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/pflash_cfi01.rs
-[dma-code]: https://github.com/KMiri-rs/KMiri/blob/adf3e0f9ad90c0fa051d63790d0e2de65526bd24/src/mirch/dma.rs
+[virtio-block]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/virtio_blk.rs
+[pflash-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/pflash_cfi01.rs
+[dma-code]: https://github.com/KMiri-rs/KMiri/blob/4fd57508a4be87eb84c93a83fd48ec03a07d0e46/src/mirch/dma.rs
