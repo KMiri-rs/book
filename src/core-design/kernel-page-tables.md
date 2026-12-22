@@ -34,10 +34,10 @@ r[kernel-page-tables.sources]
 
 [页表遍历][walk]、[当前 CPU 和页表根][phys]、[快表][tlb]、[用户程序的访问][user]、[星绽跨核失效测试][shootdown]
 
-[walk]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/page_table.rs
-[phys]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/physical_mem.rs
-[tlb]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/tlb.rs
-[user]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/kmiri_user.rs
-[per-cpu]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/smp-tlb-per-cpu.rs
-[freed]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/fail/kmiri/tlb-stale-freed-frame.rs
+[walk]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/page_table.rs
+[phys]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/physical_mem.rs
+[tlb]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/tlb.rs
+[user]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/kmiri_user.rs
+[per-cpu]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/pass/kmiri/smp-tlb-per-cpu.rs
+[freed]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/fail/kmiri/tlb-stale-freed-frame.rs
 [shootdown]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tests/smp-tlb-shootdown/src/lib.rs

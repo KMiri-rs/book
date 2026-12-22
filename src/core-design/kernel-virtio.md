@@ -51,15 +51,15 @@ r[kernel-virtio.sources]
 
 [队列与协商][core]、[virtio-mmio][mmio]、[空插槽][empty]、[块设备][blk]、[控制台][console]、[键盘][input]、[网卡][net]、[随机数][rng]、[显卡][gpu]
 
-[core]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio.rs
-[mmio]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_mmio.rs
-[empty]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_mmio_empty.rs
-[blk]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_blk.rs
-[console]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_console.rs
-[input]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_input.rs
-[net]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_net.rs
-[rng]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_rng.rs
-[gpu]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/virtio_gpu.rs
-[indirect]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/virtio-rng-indirect.rs
-[unaccepted]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/fail/kmiri/virtio-blk-indirect-not-accepted.rs
-[qemu-ref]: https://github.com/KMiri-rs/KMiri/tree/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/dev/qemu-reference
+[core]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio.rs
+[mmio]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_mmio.rs
+[empty]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_mmio_empty.rs
+[blk]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_blk.rs
+[console]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_console.rs
+[input]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_input.rs
+[net]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_net.rs
+[rng]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_rng.rs
+[gpu]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/virtio_gpu.rs
+[indirect]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/pass/kmiri/virtio-rng-indirect.rs
+[unaccepted]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/fail/kmiri/virtio-blk-indirect-not-accepted.rs
+[qemu-ref]: https://github.com/KMiri-rs/KMiri/tree/7be66f0510aa5778075501e3f57cb0da9998e739/dev/qemu-reference
