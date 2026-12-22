@@ -1,6 +1,6 @@
 # 原语与机器描述的语义
 
-本章是[内核接口](kernel-interface.md)的细则：48 个原语各是什么意思、机器描述怎么写、报错怎么读、有哪些局限。写移植层时查这里；想先知道接口的总体样子和谁用了什么，看前一章。
+本章是[内核接口](kernel-interface.md)的细则：45 个原语各是什么意思、机器描述怎么写、报错怎么读、有哪些局限。写移植层时查这里；想先知道接口的总体样子和谁用了什么，看前一章。
 
 正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [5bbf41b][kmiri] 的代码核对，四个内核的版本见前一章。
 
@@ -17,7 +17,7 @@ r[ifs.errors]
 
 五种都立即结束运行，KMiri 的进程退出码是 1。内核自己 `power_off(code)` 时退出码是 `code`；101 是 KMiri 自己崩溃。
 
-凡是参数里有 CPU 号的原语（`ipi_send`、`irq_line_set_target`、`start_cpu`），号码不小于 `cpu_count()` 都报用法错，下文不再重复。
+凡是参数里有 CPU 号的原语（`ipi_send`、`start_cpu`），号码不小于 `cpu_count()` 都报用法错，下文不再重复。
 
 ## 时间与中断
 r[ifs.time-irq]
@@ -58,12 +58,13 @@ r[ifs.irq-line]
 
 线号是 `device_entry` 给出的 `line`。一条线**有效**，指接在上面的设备的「中断状态」寄存器不为 0；驱动写设备的应答寄存器把它清掉，线就无效，还没投递的随之取消。
 
-一条线能投递，要同时满足：有效、没屏蔽、不在处理中、目标 CPU 开着中断。投递后进入「处理中」。
+一条线能投递，要同时满足：有效、没屏蔽、不在处理中、0 号 CPU 开着中断。投递后进入「处理中」。
+
+**限制：设备中断固定送 0 号 CPU，内核不能改。** 四个内核现在都是这样用。内核有「设置中断送到哪个 CPU」这种接口的，收到别的 CPU 要返回错误，不要当作成功。
 
 - `irq_line_ack(line)`：结束「处理中」。线仍有效就再投递一次。不在处理中时调用没有效果。任何 CPU 都可以应答；屏蔽着也可以。
 - `irq_line_set_masked(line, masked)`：只挡投递，不改「有效」和「处理中」。
-- `irq_line_set_target(line, cpu)`：从下一次投递起生效。
-- 线号上没有设备：三个都接受，没有效果（内核启动时常把所有线扫一遍）。`[irq] trace` 打开时会打印一行。
+- 线号上没有设备：两个都接受，没有效果（内核启动时常把所有线扫一遍）。`[irq] trace` 打开时会打印一行。
 
 按电平处理带来两点，写驱动对接时要知道：
 
@@ -140,7 +141,7 @@ r[ifs.boot]
 ### 内存图
 r[ifs.memory-map]
 
-- `memory_map_len() -> usize`；`memory_map_entry(index, base, len, kind) -> bool`：写出第 `index` 条的物理起点、长度、种类（`u32`：1 可用内存，2 固件保留），`index` 超出返回 `false`、出参不写。
+- `memory_map_entry(index, base, len, kind) -> bool`：写出第 `index` 条的物理起点、长度、种类（`u32`：1 可用内存，2 固件保留）。`index` 从 0 起，到末尾和超过末尾都返回 `false`、出参不写；内核一直读到 `false` 为止。
 - 内容来自机器描述的 `[[memory_map]]`；不写就用默认图（可用、空洞、保留、可用，最高处一小段保留给 KMiri 自己）。总内存之内没写到的范围是空洞，碰了就报「那里没有内存」。
 
 ### 命令行和初始内存盘
@@ -261,19 +262,21 @@ r[ifs.memory.block]
 
 `pool_died`：`ptr` 起 `size` 字节归还。可以是一整块、一块的一部分，或一次几块；每个字节都必须在活着的块里，否则报 UB。里面还活着的对象和上下文随之结束。剩下的部分继续有效。不调也行：页帧归还时块自动结束。
 
-### 对象 `object_born`、`object_died`、`object_died_layout`
+### 对象 `object_born`、`object_died`
 r[ifs.memory.object]
 
 `object_born`：在分配器返回之后调。KMiri 在那里建一个正好 `size` 字节、未初始化的分配，返回指向它的指针；内核把**返回的指针**交给调用者。允许 `size = 0`。
 
-`object_died`：在归还给分配器之前调。对象结束，它盖住的字节变回未初始化。返回的指针只带地址，给分配器用来碰空闲块。分配器接口带布局的用 `object_died_layout`，布局和当初不同就报 UB。
+`object_died(ptr, size, align)`：在归还给分配器之前调。对象结束，它盖住的字节变回未初始化。返回的指针只带地址，给分配器用来碰空闲块。
+
+`size`、`align` 是归还的人给出的布局，和交出时不同就报 UB。Rust 的 `GlobalAlloc::dealloc` 规定两次的布局必须相同，直接传它收到的布局。归还的人不知道布局时（例如 C 的 `free`），两个都填 `usize::MAX`，移植层里给它起名 `LAYOUT_UNKNOWN`，这时不查布局。只填一个「不知道」是用法错；0 不表示「不知道」，照样比较。
 
 报 UB 的情况：
 
 | 时候 | 情况 |
 |---|---|
 | 交出 | 不在内存里、没对齐、不在任何块里或伸出了块、和活着的对象重叠 |
-| 归还 | 不是活着的对象（已归还过，或从没分配过）、指向对象中间、指针是同一地址上更早那个对象的 |
+| 归还 | 布局和交出时不同、不是活着的对象（已归还过，或从没分配过）、指向对象中间、指针是同一地址上更早那个对象的 |
 
 有页表的机器上，交出的内存既不在块里、也不是从页边界起的裸页帧：报不支持。
 
@@ -574,7 +577,6 @@ unsafe extern "Rust" {
     fn kern_miri_time_now() -> u64;
     fn kern_miri_timer_set(deadline: u64);
     fn kern_miri_ipi_send(cpu: usize);
-    fn kern_miri_irq_line_set_target(line: u32, cpu: usize);
     fn kern_miri_irq_line_set_masked(line: u32, masked: bool);
     fn kern_miri_irq_line_ack(line: u32);
     fn kern_miri_irq_enable();
@@ -593,7 +595,6 @@ unsafe extern "Rust" {
     fn kern_miri_jump(pc: usize, regs: *const usize, nregs: usize) -> !;
 
     // 引导信息、输出、关机
-    fn kern_miri_memory_map_len() -> usize;
     fn kern_miri_memory_map_entry(index: usize, base: *mut usize, len: *mut usize, kind: *mut u32) -> bool;
     fn kern_miri_cmdline(len: *mut usize) -> usize;
     fn kern_miri_initrd(len: *mut usize) -> usize;
@@ -611,8 +612,7 @@ unsafe extern "Rust" {
     fn kern_miri_pool_born(ptr: *mut u8, size: usize, align: usize);
     fn kern_miri_pool_died(ptr: *mut u8, size: usize);
     fn kern_miri_object_born(ptr: *mut u8, size: usize, align: usize) -> *mut u8;
-    fn kern_miri_object_died(ptr: *mut u8) -> *mut u8;
-    fn kern_miri_object_died_layout(ptr: *mut u8, size: usize, align: usize) -> *mut u8;
+    fn kern_miri_object_died(ptr: *mut u8, size: usize, align: usize) -> *mut u8;
     fn kern_miri_object_realloc_begin(ptr: *mut u8) -> *mut u8;
     fn kern_miri_object_realloc_end(old: *mut u8, new: *mut u8, size: usize, align: usize) -> *mut u8;
     fn kern_miri_vmap_born(ptr: *mut u8, size: usize) -> *mut u8;

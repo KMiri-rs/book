@@ -60,7 +60,7 @@ r[iface.porting]
 ## 原语总表
 r[iface.primitives]
 
-共 48 个。「类」见[上文](#r-iface.criteria)。最后四列是这个原语在各内核里有没有调用：A 星绽，D DragonOS，T Tock，B BlueOS。点原语名看它的语义。
+共 45 个。「类」见[上文](#r-iface.criteria)。最后四列是这个原语在各内核里有没有调用：A 星绽，D DragonOS，T Tock，B BlueOS。点原语名看它的语义。
 
 ### 时间与中断
 r[iface.primitives.irq]
@@ -70,7 +70,6 @@ r[iface.primitives.irq]
 | [`time_now`](kernel-interface-semantics.md#r-ifs.time) | 读虚拟时间 | 替 | ● | ● | ● | ● |
 | [`timer_set`](kernel-interface-semantics.md#r-ifs.timer) | 设本 CPU 的定时器 | 替 | ● | ● | ● | ● |
 | [`ipi_send`](kernel-interface-semantics.md#r-ifs.ipi) | 发核间中断 | 替 | ● | ● |  | ● |
-| [`irq_line_set_target`](kernel-interface-semantics.md#r-ifs.irq-line) | 设备中断线送哪个 CPU | 替 |  | ● |  |  |
 | [`irq_line_set_masked`](kernel-interface-semantics.md#r-ifs.irq-line) | 屏蔽、放开一条线 | 替 | ● | ● | ● |  |
 | [`irq_line_ack`](kernel-interface-semantics.md#r-ifs.irq-line) | 应答一条线 | 替 | ● | ● | ● |  |
 | [`irq_enable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 开本 CPU 的中断 | 替 | ● | ● | ● | ● |
@@ -97,7 +96,6 @@ r[iface.primitives.boot]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`memory_map_len`](kernel-interface-semantics.md#r-ifs.memory-map) | 内存图有几条 | 引 | ● | ● |  |  |
 | [`memory_map_entry`](kernel-interface-semantics.md#r-ifs.memory-map) | 取内存图的一条 | 引 | ● | ● |  |  |
 | [`cmdline`](kernel-interface-semantics.md#r-ifs.cmdline) | 内核命令行 | 引 | ● | ● |  | ● |
 | [`initrd`](kernel-interface-semantics.md#r-ifs.cmdline) | 初始内存盘 | 引 | ● |  |  |  |
@@ -123,8 +121,7 @@ r[iface.primitives.memory]
 | [`pool_born`](kernel-interface-semantics.md#r-ifs.memory.block) | 这段内存成为一个 Rust 分配（块） | 记 | ● | ● |  |  |
 | [`pool_died`](kernel-interface-semantics.md#r-ifs.memory.block) | 块归还，可以只还一部分 | 记 | ● | ● |  |  |
 | [`object_born`](kernel-interface-semantics.md#r-ifs.memory.object) | 分配器交出一个对象 | 记 | ● | ● | ● | ● |
-| [`object_died`](kernel-interface-semantics.md#r-ifs.memory.object) | 对象归还（不带布局） | 记 |  |  | ● | ● |
-| [`object_died_layout`](kernel-interface-semantics.md#r-ifs.memory.object) | 对象归还（带布局） | 记 | ● | ● |  |  |
+| [`object_died`](kernel-interface-semantics.md#r-ifs.memory.object) | 对象归还，布局不符就报错 | 记 | ● | ● | ● | ● |
 | [`object_realloc_begin`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象开始扩缩 | 记 |  |  |  | ● |
 | [`object_realloc_end`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象扩缩完成 | 记 |  |  |  | ● |
 | [`vmap_born`](kernel-interface-semantics.md#r-ifs.memory.vmap) | 一段虚拟连续、物理不连续的内存成为一个对象 | 记 |  | ● |  |  |
@@ -161,14 +158,13 @@ r[iface.primitives.user]
 ### 各内核共用的情况
 r[iface.primitives.sharing]
 
-- 星绽和 DragonOS 各用 42 个，BlueOS 20 个，Tock 17 个。每个原语至少有一个内核在用。
-- 四个内核都用的 11 个：`time_now`、`timer_set`、`irq_enable`、`irq_disable`、`irq_is_enabled`、`register_irq_entry`、`wait_for_interrupt`、`current_cpu`、`console_write`、`power_off`、`object_born`。两个或三个内核用的 30 个。
+- 星绽用 41 个，DragonOS 40 个，BlueOS 20 个，Tock 17 个。每个原语至少有一个内核在用。
+- 四个内核都用的 12 个：`time_now`、`timer_set`、`irq_enable`、`irq_disable`、`irq_is_enabled`、`register_irq_entry`、`wait_for_interrupt`、`current_cpu`、`console_write`、`power_off`、`object_born`、`object_died`。两个或三个内核用的 27 个。
 - 没有的特性就不用对应的原语。Tock 和 BlueOS 没有页表和页帧分配器，板子信息是编译时常量；Tock 单核，内核没有多条执行流；BlueOS 的 KMiri 板没有用户态，也没有设备。
-- 只有一个内核用的 7 个：
+- 只有一个内核用的 6 个：
 
 | 原语 | 内核 | 为什么只有它 |
 |---|---|---|
-| `irq_line_set_target` | DragonOS | 它的中断芯片接口有「送哪个 CPU」这一项，每条线启用时调一次，目标恒为 0 号 CPU。星绽和 Tock 让设备中断线停在默认的 0 号 CPU |
 | `initrd` | 星绽 | DragonOS 的初始内存盘编在内核映像里；Tock、BlueOS 没有 |
 | `object_realloc_begin` `object_realloc_end` | BlueOS | 只有它的分配器自带原地扩缩 |
 | `vmap_born` `vmap_died` | DragonOS | 它的 vmalloc 把一个对象放在不连续的页帧上 |

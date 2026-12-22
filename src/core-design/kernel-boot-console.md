@@ -8,7 +8,7 @@ r[kernel-boot-console.features]
 
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
-| 内存图 | √ | `memory_map_len`、`memory_map_entry`，内容来自 `[[memory_map]]`。 |
+| 内存图 | √ | `memory_map_entry`，从第 0 条读到返回 `false`，内容来自 `[[memory_map]]`。 |
 | 命令行与初始内存盘 | √ | `cmdline`、`initrd`，内容来自配置。 |
 | 设备列表与 CPU 数 | √ | `device_entry`、`cpu_count`。只认设备树的内核由移植层拼一棵，例如 [DragonOS][dos-dt]。 |
 | 链接脚本里的符号和段 | √ | `[layout]` 给符号的地址，`[[link_section]]` 把一个段收成数组。 |
