@@ -33,9 +33,9 @@ r[kernel-timers-events.sources]
 
 [虚拟时钟][clock]、[定时器][irq]、[设备事件][bus]、[停机与时间跳进][scheduler]、[电平定时器自测][level]、[提前到期自测][early]
 
-[clock]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/clock.rs
-[irq]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/irq.rs
-[bus]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/bus.rs
-[scheduler]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/concurrency/scheduler.rs
-[level]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/timer-level.rs
-[early]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/tests/pass/kmiri/timer-expires-early.rs
+[clock]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/clock.rs
+[irq]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/irq.rs
+[bus]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/bus.rs
+[scheduler]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/concurrency/scheduler.rs
+[level]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/pass/kmiri/timer-level.rs
+[early]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/pass/kmiri/timer-expires-early.rs

@@ -636,6 +636,6 @@ unsafe extern "Rust" {
 }
 ```
 
-[kmiri]: https://github.com/KMiri-rs/KMiri/tree/5bbf41bb59e9268d339e0b36fdbf507e87dc4222
-[user-rs]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/kmiri_user.rs
-[qemu-ref]: https://github.com/KMiri-rs/KMiri/tree/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/dev/qemu-reference
+[kmiri]: https://github.com/KMiri-rs/KMiri/tree/7be66f0510aa5778075501e3f57cb0da9998e739
+[user-rs]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/kmiri_user.rs
+[qemu-ref]: https://github.com/KMiri-rs/KMiri/tree/7be66f0510aa5778075501e3f57cb0da9998e739/dev/qemu-reference

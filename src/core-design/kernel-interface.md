@@ -2,7 +2,7 @@
 
 本章讲一个内核怎样接入 KMiri：解释器向内核提供哪些东西，内核为此允许改哪些地方，四个内核各用了什么。每个原语的准确语义、机器描述的写法和报错的读法在[下一章](kernel-interface-semantics.md)。
 
-所有数字和「谁在用」都按这些版本核对：KMiri [5bbf41b][kmiri]，星绽 [f4822c5][ast]，DragonOS [1523473][dos]，Tock [3f97e5a][tock]，BlueOS [4127846][bos]。
+所有数字和「谁在用」都按这些版本核对：KMiri [7be66f0][kmiri]，星绽 [f69d90f][ast]，DragonOS [da3a6bb][dos]，Tock [670e409][tock]，BlueOS [3459e73][bos]。
 
 用到的几个词：
 
@@ -50,8 +50,8 @@ r[iface.porting]
 
 | 内核 | 移植层大小 | 真实硬件的名字 | 例外 | 移植层外的通知钩子 |
 |---|---|---|---|---|
-| 星绽 | 32 个文件 2,838 行 | 0 | 15 | 15 |
-| DragonOS | 43 个文件 5,265 行 | 0 | 24 | 15 |
+| 星绽 | 32 个文件 2,849 行 | 0 | 15 | 15 |
+| DragonOS | 43 个文件 5,331 行 | 0 | 24 | 15 |
 | Tock | 24 个文件 2,710 行 | 0 | 0 | 4 |
 | BlueOS | 6 个文件 666 行 | 0 | 1 | 4 |
 
@@ -179,38 +179,38 @@ r[iface.primitives.sharing]
 
 </details>
 
-[kmiri]: https://github.com/KMiri-rs/KMiri/tree/5bbf41bb59e9268d339e0b36fdbf507e87dc4222
-[ast]: https://github.com/KMiri-rs/asterinas/tree/f4822c515f6525d84da8c10b6eb0aa960828e0de
-[dos]: https://github.com/KMiri-rs/DragonOS/tree/15234732d9152ce3e7afb63699284c2e57c8d44e
-[tock]: https://github.com/KMiri-rs/tock/tree/3f97e5a4b45045a91534ca0f0ec574158114bc0b
-[bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/4127846383269dbc52ffc9900c1dd019028501f1
+[kmiri]: https://github.com/KMiri-rs/KMiri/tree/7be66f0510aa5778075501e3f57cb0da9998e739
+[ast]: https://github.com/KMiri-rs/asterinas/tree/f69d90fcebe864ce99516191874659229e279584
+[dos]: https://github.com/KMiri-rs/DragonOS/tree/da3a6bb5fd4e9ea1b0a2fdc29955b8d9f2218c5c
+[tock]: https://github.com/KMiri-rs/tock/tree/670e409e246f49ff1dc12bb28ef1a3f10df04366
+[bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/3459e7382f61d2dd74c0997fcae6d110d3cad7fd
 [port-neutral]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.py
 [port-neutral-toml]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.toml
 [port-audit]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-audit.py
-[fi-time]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1003-L1053
-[fi-output]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1054-L1088
-[fi-device]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1089-L1116
-[fi-irq]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1117-L1205
-[fi-boot]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1206-L1254
-[fi-user]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1255-L1264
-[fi-cpu]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1265-L1305
-[fi-jump]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1306-L1374
-[fi-context]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1375-L1430
-[fi-pages]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1431-L1457
-[fi-object]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1458-L1494
-[fi-pool]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1495-L1511
-[fi-dma]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1512-L1530
-[fi-realloc]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1531-L1546
-[fi-pt]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1547-L1569
-[fi-link-copy]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1570-L1586
-[fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1587-L1674
-[kernel-object]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/alloc_addresses/kernel_object.rs
-[dma-rs]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/dma.rs
-[irq-rs]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/irq.rs
-[user-rs]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/kmiri_user.rs
-[config]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/config_toml.rs
-[ast-arch]: https://github.com/KMiri-rs/asterinas/tree/f4822c515f6525d84da8c10b6eb0aa960828e0de/ostd/src/arch/miri
-[dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/15234732d9152ce3e7afb63699284c2e57c8d44e/kernel/src/arch/kmiri/primitives.rs
-[tock-arch]: https://github.com/KMiri-rs/tock/blob/3f97e5a4b45045a91534ca0f0ec574158114bc0b/arch/kmiri/src/machine.rs
-[bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/4127846383269dbc52ffc9900c1dd019028501f1/kernel/kernel/src/arch/kmiri/mod.rs
-[bos-notify]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/4127846383269dbc52ffc9900c1dd019028501f1/kernel/kernel/src/allocator/notify.rs
+[fi-time]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1021-L1063
+[fi-output]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1064-L1098
+[fi-device]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1099-L1126
+[fi-irq]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1127-L1215
+[fi-boot]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1216-L1259
+[fi-user]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1260-L1269
+[fi-cpu]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1270-L1310
+[fi-jump]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1311-L1379
+[fi-context]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1380-L1435
+[fi-pages]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1436-L1462
+[fi-object]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1463-L1493
+[fi-pool]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1494-L1510
+[fi-dma]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1511-L1529
+[fi-realloc]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1530-L1545
+[fi-pt]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1546-L1568
+[fi-link-copy]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1569-L1585
+[fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1586-L1673
+[kernel-object]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/alloc_addresses/kernel_object.rs
+[dma-rs]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/dma.rs
+[irq-rs]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/irq.rs
+[user-rs]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/kmiri_user.rs
+[config]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/config_toml.rs
+[ast-arch]: https://github.com/KMiri-rs/asterinas/tree/f69d90fcebe864ce99516191874659229e279584/ostd/src/arch/miri
+[dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/da3a6bb5fd4e9ea1b0a2fdc29955b8d9f2218c5c/kernel/src/arch/kmiri/primitives.rs
+[tock-arch]: https://github.com/KMiri-rs/tock/blob/670e409e246f49ff1dc12bb28ef1a3f10df04366/arch/kmiri/src/machine.rs
+[bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/3459e7382f61d2dd74c0997fcae6d110d3cad7fd/kernel/kernel/src/arch/kmiri/mod.rs
+[bos-notify]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/3459e7382f61d2dd74c0997fcae6d110d3cad7fd/kernel/kernel/src/allocator/notify.rs

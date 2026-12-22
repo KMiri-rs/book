@@ -27,10 +27,10 @@ r[kernel-boot-console.sources]
 
 [引导信息][fi-boot]、[输出与关机][fi-output]、[找设备][fi-device]、[输入的时机][input]、[配置项][config]、[x86 内建函数][x86]
 
-[fi-boot]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1206-L1254
-[fi-output]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1054-L1088
-[fi-device]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/shims/foreign_items.rs#L1089-L1116
-[input]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/console_output.rs
-[config]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/mirch/config_toml.rs
-[x86]: https://github.com/KMiri-rs/KMiri/blob/5bbf41bb59e9268d339e0b36fdbf507e87dc4222/src/intrinsics/x86/mod.rs
-[dos-dt]: https://github.com/KMiri-rs/DragonOS/blob/15234732d9152ce3e7afb63699284c2e57c8d44e/kernel/src/arch/kmiri/init/device_tree.rs
+[fi-boot]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1216-L1259
+[fi-output]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1064-L1098
+[fi-device]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/foreign_items.rs#L1099-L1126
+[input]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/console_output.rs
+[config]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/config_toml.rs
+[x86]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/intrinsics/x86/mod.rs
+[dos-dt]: https://github.com/KMiri-rs/DragonOS/blob/da3a6bb5fd4e9ea1b0a2fdc29955b8d9f2218c5c/kernel/src/arch/kmiri/init/device_tree.rs
