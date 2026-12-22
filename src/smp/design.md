@@ -79,7 +79,7 @@ KMiri 的多核支持沿用中断支持的分层方式：内核主流程照常�
 
 | 接口 | 对应的硬件操作 | 行为 |
 | --- | --- | --- |
-| `kern_miri_cpu_count` | 从固件 ACPI 表读取处理器个数 | 返回配置的 CPU 数 |
+| 启动信息表里的 CPU 数 | 从固件 ACPI 表读取处理器个数 | 配置的 CPU 数 |
 | `kern_miri_current_cpu` | 读本核 APIC ID | 返回当前 CPU 的硬件编号 |
 | `kern_miri_start_cpu` | 发 INIT-SIPI-SIPI 唤醒从核 | 让指定 CPU 在给定的栈上执行入口函数，此时中断关闭 |
 | `kern_miri_copy_cpu_local_section` | 按字节复制 `.cpu_local` 段 | 为从核建立一份 CPU 本地变量副本 |

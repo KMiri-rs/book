@@ -1,6 +1,6 @@
 # 原语与机器描述的语义
 
-本章是[内核接口](kernel-interface.md)的细则：45 个原语各是什么意思、机器描述怎么写、报错怎么读、有哪些局限。写移植层时查这里；想先知道接口的总体样子和谁用了什么，看前一章。
+本章是[内核接口](kernel-interface.md)的细则：35 个原语各是什么意思、机器描述怎么写、报错怎么读、有哪些局限。写移植层时查这里；想先知道接口的总体样子和谁用了什么，看前一章。
 
 正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [5bbf41b][kmiri] 的代码核对，四个内核的版本见前一章。
 
@@ -17,7 +17,7 @@ r[ifs.errors]
 
 五种都立即结束运行，KMiri 的进程退出码是 1。内核自己 `power_off(code)` 时退出码是 `code`；101 是 KMiri 自己崩溃。
 
-凡是参数里有 CPU 号的原语（`ipi_send`、`start_cpu`），号码不小于 `cpu_count()` 都报用法错，下文不再重复。
+凡是参数里有 CPU 号的原语（`ipi_send`、`start_cpu`），号码不小于 CPU 数都报用法错，下文不再重复。
 
 ## 时间与中断
 r[ifs.time-irq]
@@ -56,7 +56,7 @@ r[ifs.ipi]
 ### 设备中断线
 r[ifs.irq-line]
 
-线号是 `device_entry` 给出的 `line`。一条线**有效**，指接在上面的设备的「中断状态」寄存器不为 0；驱动写设备的应答寄存器把它清掉，线就无效，还没投递的随之取消。
+线号是[启动信息表](#r-ifs.boot-info)里设备那一条给出的。一条线**有效**，指接在上面的设备的「中断状态」寄存器不为 0；驱动写设备的应答寄存器把它清掉，线就无效，还没投递的随之取消。
 
 一条线能投递，要同时满足：有效、没屏蔽、不在处理中、0 号 CPU 开着中断。投递后进入「处理中」。
 
@@ -107,8 +107,7 @@ r[ifs.cpu-context]
 ### CPU
 r[ifs.cpu]
 
-- `current_cpu() -> usize`：本 CPU 号，`0..cpu_count()`。每 CPU 数据的基址由移植层用它作下标去取（静态数组）。
-- `cpu_count() -> usize`：机器描述里的 `[smp] num_cpus`。
+- `current_cpu() -> usize`：本 CPU 号，从 0 到 CPU 数减 1。每 CPU 数据的基址由移植层用它作下标去取（静态数组）。
 - `start_cpu(cpu, func, arg, stack_end, stack_size)`：启动一个还没启动的 CPU，从 `func(arg)` 开始，栈是 `stack_end` 往下 `stack_size` 字节；中断关着，继承调用者的页表根。调用者此前做的事对它都可见。已经启动的报用法错。
 - `cpu_stop() -> !`：本 CPU 永久停下，任何中断都不再唤醒。处理函数里也可以调。
 
@@ -135,25 +134,38 @@ r[ifs.jump]
 - 函数的参数比 `nregs` 多、参数放不进一个机器字、或函数有返回值：报不支持。
 - 从那个函数返回：报 UB（没有返回地址）。
 
-## 引导信息、输出、关机
+## 启动信息、控制台、关机
 r[ifs.boot]
 
-### 内存图
-r[ifs.memory-map]
+### 启动信息表
+r[ifs.boot-info]
 
-- `memory_map_entry(index, base, len, kind) -> bool`：写出第 `index` 条的物理起点、长度、种类（`u32`：1 可用内存，2 固件保留）。`index` 从 0 起，到末尾和超过末尾都返回 `false`、出参不写；内核一直读到 `false` 为止。
-- 内容来自机器描述的 `[[memory_map]]`；不写就用默认图（可用、空洞、保留、可用，最高处一小段保留给 KMiri 自己）。总内存之内没写到的范围是空洞，碰了就报「那里没有内存」。
+KMiri 调 `miri_start(argc, argv)` 启动内核。`argv` 以空指针结尾，它后面那一个指针 `argv[argc + 1]` 指向启动信息表，和 Linux 给程序传辅助向量的位置一样。表放在 KMiri 自己的内存里，不占内核的物理内存；一直有效，内核去写会报错。
 
-### 命令行和初始内存盘
-r[ifs.cmdline]
+表由机器字（`usize`）组成：
 
-- `cmdline(len) -> usize`、`initrd(len) -> usize`：返回物理地址，长度写进 `len`；机器描述里没有就返回 0、长度 0。
-- 内容放在内存图的保留区里，整页，是一个可按任意映射读到的分配。命令行以 NUL 结尾，长度不含 NUL。
+| 第几个字 | 内容 |
+|---|---|
+| 0 | 版本，现在是 1 |
+| 1 | 整张表的字节数 |
+| 2 | CPU 数，即 `[smp] num_cpus`；0 号 CPU 正在运行 |
+| 3 | 标志。第 0 位：设备访问内存要经过地址转换（IOMMU）。其余位为 0 |
+| 4、5 | 内存图：指针、条数 |
+| 6、7 | 设备：指针、条数 |
+| 8、9 | 命令行：指针（没有就是空）、长度。后面跟一个 NUL，不计入长度 |
+| 10、11 | 初始内存盘：物理地址（没有就是 0）、长度。放在内存图的保留区里，整页 |
+| 12 | 控制台寄存器的指针，见[控制台](#r-ifs.console) |
+| 13 | 0 号 CPU 启动时页表根的物理地址，没有页表就是 0 |
 
-### `console_write(ptr, len)`
+- 内存图每条三个字：物理起点、长度、种类（1 可用内存，2 固件保留）。内容来自 `[[memory_map]]`；不写就用默认图（可用、空洞、保留、可用，最高处一小段保留给 KMiri 自己）。总内存之内没写到的范围是空洞，碰了就报「那里没有内存」。
+- 设备每条三个字：寄存器窗口的物理地址、长度（都是 0x200）、中断线号。都是 virtio-mmio 设备，按基址从小到大排。空插槽也列出来：驱动照常读设备号，读到 0 就跳过。KMiri 不生成设备树和 ACPI 表，只认设备树的内核由移植层拿这张表拼一棵。
+
+### 控制台
 r[ifs.console]
 
-把 `len` 字节写到 KMiri 的标准输出。读内存按普通读检查：未初始化、越界、竞争都照报。输出的文字也算「控制台显示过」，会触发键盘和控制台输入的 `after`（见[设备](#r-ifs.config.device)）。
+启动信息表第 12 个字指向控制台的发送寄存器，像一个永远准备好的串口：内核用 volatile 写一个字节，它就出现在 KMiri 的标准输出。一次只能写一个字节，别的访问报错。指针一直有效，和内核映射了什么无关，所以从第一步到 panic 都能用。
+
+两个 CPU 同时输出时，行可能交错。输出的文字也算「控制台显示过」，会触发键盘和控制台输入的 `after`（见[设备](#r-ifs.config.device)）。
 
 ### `power_off(code: u32) -> !`
 r[ifs.power-off]
@@ -162,15 +174,6 @@ r[ifs.power-off]
 
 ## 设备与 DMA
 r[ifs.device]
-
-### 找设备 `device_entry(index, base, len, line, flags) -> bool`
-r[ifs.device-entry]
-
-第 `index` 个 virtio-mmio 设备：寄存器窗口的物理地址、长度（都是 0x200）、中断线号、标志。`index` 超出返回 `false`，出参不写。
-
-- `flags` 第 0 位：这个设备访问内存要经过地址转换（IOMMU）。其余位为 0。现在整台机器一个取值。
-- 按基址从小到大排。空插槽也列出来：驱动照常读设备号，读到 0 就跳过。
-- KMiri 不生成设备树，也不生成 ACPI 表。只认设备树的内核由移植层拿这张表拼一棵。
 
 ### 设备寄存器
 r[ifs.mmio]
@@ -221,7 +224,7 @@ r[ifs.memory.layers]
 
 | 层 | 怎么来 | 内核能怎么碰 | 查什么 |
 |---|---|---|---|
-| 页帧（裸内存） | `alloc_pages` | 只能用 volatile 读写和「[整块拷贝](#r-ifs.bulk)」一节的四个原语；不是 Rust 分配，不能建引用 | 是否初始化、重复分配、重复释放、释放后使用；不查竞争和别名 |
+| 页帧（裸内存） | `alloc_pages` | 只能用 volatile 读写和「[整块拷贝](#r-ifs.bulk)」一节的三个原语；不是 Rust 分配，不能建引用 | 是否初始化、重复分配、重复释放、释放后使用；不查竞争和别名 |
 | 块（Rust 分配） | 在裸页帧上 `pool_born`；没有页帧层的内核用机器描述里的 `[[pool]]` | 任何 Rust 访问 | Miri 的全部检查，边界是整块 |
 | 对象 | 在块里 `object_born`；也可以直接在裸页帧上，从页边界起 | 任何 Rust 访问 | 同上，边界是对象自己：越界、释放后使用、二次释放、布局不符 |
 
@@ -240,7 +243,7 @@ r[ifs.memory.layers]
 
 - 星绽原生就分「无类型」页帧（用户页、DMA 缓冲、页缓存）和「有类型」两种。前者停在第一层；slab 页、页表页、页帧元数据数组、每 CPU 存储、任务栈在第二层；堆对象和每个元数据槽在第三层。
 - Tock、BlueOS 没有页帧层，块由 `[[pool]]` 给出，只报对象。
-- DragonOS 不分「无类型」和「有类型」：页分配器每交出一块，移植层都先 `alloc_pages` 再 `pool_born`（一个包装函数 `pages_born`），归还时先 `pool_died` 再 `dealloc_pages`，没有页帧停在第一层。slab 从这些块里分对象，在第三层报；vmalloc 的内存另用 `vmap_born`（见[虚拟连续对象](#r-ifs.memory.vmap)）。
+- DragonOS 不分「无类型」和「有类型」：页分配器每交出一块，移植层都先 `alloc_pages` 再 `pool_born`（一个包装函数 `pages_born`），归还时先 `pool_died` 再 `dealloc_pages`，没有页帧停在第一层。slab 从这些块里分对象，在第三层报；vmalloc 的内存也用 `pool_born`，它的页帧不连续（见[块](#r-ifs.memory.block)）。
 
 ### 页帧 `alloc_pages(paddr, count)`、`dealloc_pages(paddr, count)`
 r[ifs.memory.pages]
@@ -249,15 +252,21 @@ r[ifs.memory.pages]
 
 - 交出的页必须是「未使用」，否则报 UB；交出后是未初始化的裸内存。落在空洞或保留区的页跳过，第一次访问它们时报「那里没有内存」。
 - 归还时，页上还活着的块、对象、上下文的栈一起结束，之后再碰就是释放后使用；这本身不报错。归还「未使用」的页：报 UB（二次释放）。
-- 页还被一个虚拟连续对象（见[虚拟连续对象](#r-ifs.memory.vmap)）占着：报 UB。
+- 页还映射在一个页帧不连续的块里（见[块](#r-ifs.memory.block)）：报 UB。
 
 ### 块 `pool_born(ptr, size, align)`、`pool_died(ptr, size)`
 r[ifs.memory.block]
 
 `pool_born`：下层分配器交出 `ptr` 起 `size` 字节，从现在起是一个 Rust 分配。
 
-- 在页帧上时：必须是整页、每一页都是裸内存，否则报错；块继承页帧原有的字节和初始化状态（先清零再声明的页读出来是 0）；此后裸内存操作不再能绕过块改它。
-- 和活着的块重叠、没对齐：报 UB。`size = 0` 报不支持。
+- KMiri 按页表逐页找到 `ptr` 起的页帧。页帧连着、又都不在别的块里，就是普通的块：必须是整页、每一页都是裸内存，否则报错；块继承页帧原有的字节和初始化状态（先清零再声明的页读出来是 0）；此后裸内存操作不再能绕过块改它。
+- 页帧不连着，或者已经属于另一个地址上的块（例如页分配器交出时按线性映射声明过的），就是**页帧不连续的块**，`vmalloc` 就是这样用的：
+  - 它活着时，从它的地址或从别的映射碰同一个页帧，都算碰它；结束时内容交还给各页帧。
+  - 里面照样可以交出对象，对象可以跨过两个不连着的页帧。
+  - 有页没映射、结束时页表映射的已不是原来的页帧：报 UB。
+  - 不支持：只归还它的一部分、在里面扩缩对象、把线程的栈放在里面、同一个页帧同时在两个这样的块里；宿主机不能把同一段内存映射两次。
+- **堆往后接一段**，就对新接的那段单独声明一次。对象可以跨在两段的接缝上；其中任何一段先归还，它就跟着结束。用前一段的指针做 `add` 越过接缝会报越界，用整数算地址不报。
+- 同一个虚拟地址上和活着的块重叠、没对齐：报 UB。同一块内存换个虚拟地址再声明一次不算重叠。`size = 0` 报不支持。
 - 块从这一刻起才存在：别的 CPU 未同步地碰它，算数据竞争。
 
 `pool_died`：`ptr` 起 `size` 字节归还。可以是一整块、一块的一部分，或一次几块；每个字节都必须在活着的块里，否则报 UB。里面还活着的对象和上下文随之结束。剩下的部分继续有效。不调也行：页帧归还时块自动结束。
@@ -299,19 +308,10 @@ r[ifs.memory.realloc]
 - 没有人分到旧块时，旧对象到 `end` 才结束。别的线程这段时间里经旧指针访问，靠数据竞争检查发现（它和 `end` 的释放之间没有同步）；两边有同步的则漏报。
 - `end` 一直不来：做扩缩的线程被杀（它的栈被释放），旧对象当场结束，记录删掉，旧块以后照常分配；内核 panic 后关机，记录随程序结束丢弃，不报；panic 后那个 CPU 停住、别的 CPU 继续跑，记录留着，旧块照常可以再分出去，不报错。
 
-### 虚拟连续对象 `vmap_born(ptr, size) -> ptr`、`vmap_died(ptr)`
-r[ifs.memory.vmap]
-
-把物理上分散的页帧映射到连续的虚拟地址、当一块内存用（`vmalloc`）。`vmap_born` 在映射好之后调：KMiri 按页表找到各页帧，建一个 `size` 字节的分配，保留页帧里原有的内容、初始化状态和指针来源。`vmap_died` 在解除映射之前调，内容交还给各页帧。
-
-- 对象活着时，从它的地址或从别的映射（内核的线性映射）碰同一个页帧，都算碰它。
-- 报 UB：有页没映射、页帧已属于另一个这种对象、页帧上有活着的分配器对象、和另一个这种对象重叠、结束时页表映射的已不是原来的页帧、它还占着的页帧被归还。
-- 不支持：在它里面再让分配器切对象；宿主机不能把同一段内存映射两次。
-
 ### 链接段 `link_section_copy(name, name_len, dst)`
 r[ifs.memory.link-section]
 
-把一个链接段整段拷到 `dst`（页边界、物理连续的裸页帧），段里每个静态变量在副本里各是一个分配。原生可以一次 `memcpy`；在 Miri 里每个静态变量是独立分配，一次拷贝不能跨分配。用来给每个从核准备一份每 CPU 变量。现在只认段名 `.cpu_local`，别的报不支持。
+把一个链接段整段拷到 `dst`（页边界、物理连续的裸页帧），段里每个静态变量在副本里各是一个分配，所以从一个变量写到盖住下一个会报越界。原生用一次 `memcpy`；那样副本里就没有变量的边界，内核自己也说不出边界在哪，只有链接器知道。用来给每个从核准备一份每 CPU 变量。现在只认段名 `.cpu_local`，别的报不支持。
 
 按数组读链接段（测试列表、初始化函数列表）不用原语，在机器描述里写 `[[link_section]]`。
 
@@ -321,7 +321,9 @@ r[ifs.page-table]
 ### 页表根
 r[ifs.page-table.root]
 
-`get_root_page_table() -> usize`、`set_root_page_table(paddr)`：每个 CPU 一个页表根，物理地址，写入即切换地址空间。写入**不冲刷快表**，要不要冲刷由移植层按需做。只在有页表的机器上有意义（`page_table = true`，默认）。
+`set_root_page_table(paddr)`：设本 CPU 的页表根，物理地址，写入即切换地址空间。写入**不冲刷快表**，要不要冲刷由移植层按需做。只在有页表的机器上有意义（`page_table = true`，默认）。
+
+没有读页表根的原语：移植层给每个 CPU 记一份。0 号 CPU 的初值在[启动信息表](#r-ifs.boot-info)里；从核继承启动者的根，由启动者在 `start_cpu` 之前替它记好。换根和记下来是两步，中间要关中断，否则处理函数看到的和 CPU 实际用的不一样。
 
 ### KMiri 页表格式
 r[ifs.page-table.format]
@@ -356,16 +358,17 @@ r[ifs.bulk]
 | 原语 | 做什么 |
 |---|---|
 | `copy(dst, src, len, fault) -> usize` | 拷贝，返回拷了多少字节；允许重叠 |
-| `fill(dst, value, len, fault) -> usize` | 填充，返回填了多少字节 |
 | `atomic_load_u32(ptr, fault) -> u32` | 顺序一致的原子读 |
 | `atomic_cmpxchg_u32(ptr, expected, new, fault) -> u32` | 顺序一致的比较交换，返回读到的旧值 |
 
-它们能碰任何内存：Rust 分配按普通访问检查，裸页帧按字节搬。初始化状态逐字节跟着走；指针来源只在两边都是单个 Rust 分配时跟着走，裸页帧存不下它。裸页帧只能靠这四个和 volatile 读写来碰。
+它们能碰任何内存：Rust 分配按普通访问检查，裸页帧按字节搬。初始化状态逐字节跟着走；指针来源只在两边都是单个 Rust 分配时跟着走，裸页帧存不下它。裸页帧只能靠这三个和 volatile 读写来碰。
+
+没有填充的原语：从一页同样的字节拷贝，一次最多一页。
 
 `fault` 是两个机器字的地址，写出：缺页地址；标志（0 没缺页；第 0 位有缺页，第 1 位该页在场即权限不够，第 2 位是写）。
 
 - `fault` 为空：这次访问不该缺页（内核自己的 `memcpy`）。没映射就报错。
-- `fault` 非空：代表原生那段带异常表的汇编（访问用户内存）。`copy`、`fill` 停在第一个不能访问的字节，返回已完成的字节数；两个原子原语缺页时返回 0，比较交换按写查权限。内核自己处理缺页，再决定要不要重试。查权限看在场和可写两位。
+- `fault` 非空：代表原生那段带异常表的汇编（访问用户内存）。`copy` 停在第一个不能访问的字节，返回已完成的字节数；两个原子原语缺页时返回 0，比较交换按写查权限。内核自己处理缺页，再决定要不要重试。查权限看在场和可写两位。
 
 内核直接用 `volatile_copy_memory`（`core::intrinsics`）的，等于 `fault` 为空的 `copy`，不用改代码。
 
@@ -427,7 +430,7 @@ r[ifs.user.sigreturn]
 ### 用户内存上的引用
 r[ifs.user.view]
 
-内核有时把用户地址直接当 `&[u8]` 用，而连续的用户页背后的页帧不必相连。这种访问跨页、且每页都映射给用户态时，KMiri 自己按 [虚拟连续对象](#r-ifs.memory.vmap) 的办法建一个临时对象（用户视图），到该地址空间下次返回用户态、或它的页帧归还时结束；之后再用那个引用就是释放后使用。
+内核有时把用户地址直接当 `&[u8]` 用，而连续的用户页背后的页帧不必相连。这种访问跨页、且每页都映射给用户态时，KMiri 自己按[页帧不连续的块](#r-ifs.memory.block)的办法建一个临时对象（用户视图），到该地址空间下次返回用户态、或它的页帧归还时结束；之后再用那个引用就是释放后使用。
 
 ## 数据竞争
 r[ifs.race]
@@ -438,8 +441,8 @@ r[ifs.race]
 |---|---|---|
 | 设备（所有做 DMA 的设备合成一个主体，不是线程） | 普通（非原子）访问 | 内核未同步的普通读写 |
 | 用户程序（记在调 `user_step` 的那个上下文名下） | 「Rust 之外的访问」，相当于逐字节的宽松原子访问 | 内核未同步的普通读写；和原子访问、别的用户程序不算 |
-| `fault` 非空的 `copy`、`fill` | 同上 | 同上 |
-| `fault` 为空的 `copy`、`fill` | 普通访问 | 照常 |
+| `fault` 非空的 `copy` | 同上 | 同上 |
+| `fault` 为空的 `copy` | 普通访问 | 照常 |
 | 两个原子原语 | 原子访问 | 照常 |
 | 落在裸页帧上的任何访问 | 不查 | |
 
@@ -589,19 +592,13 @@ unsafe extern "Rust" {
 
     // CPU 与上下文
     fn kern_miri_current_cpu() -> usize;
-    fn kern_miri_cpu_count() -> usize;
     fn kern_miri_start_cpu(cpu: usize, func: fn(usize), arg: usize, stack_end: usize, stack_size: usize);
     fn kern_miri_cpu_stop() -> !;
     fn kern_miri_context_create(func: fn(usize), arg: usize, stack_end: usize, stack_size: usize) -> usize;
     fn kern_miri_context_switch(id: usize);
     fn kern_miri_jump(pc: usize, regs: *const usize, nregs: usize) -> !;
 
-    // 引导信息、输出、关机
-    fn kern_miri_memory_map_entry(index: usize, base: *mut usize, len: *mut usize, kind: *mut u32) -> bool;
-    fn kern_miri_cmdline(len: *mut usize) -> usize;
-    fn kern_miri_initrd(len: *mut usize) -> usize;
-    fn kern_miri_device_entry(index: usize, base: *mut usize, len: *mut usize, line: *mut u32, flags: *mut u32) -> bool;
-    fn kern_miri_console_write(ptr: *const u8, len: usize);
+    // 关机
     fn kern_miri_power_off(code: u32) -> !;
 
     // DMA
@@ -617,19 +614,15 @@ unsafe extern "Rust" {
     fn kern_miri_object_died(ptr: *mut u8, size: usize, align: usize) -> *mut u8;
     fn kern_miri_object_realloc_begin(ptr: *mut u8) -> *mut u8;
     fn kern_miri_object_realloc_end(old: *mut u8, new: *mut u8, size: usize, align: usize) -> *mut u8;
-    fn kern_miri_vmap_born(ptr: *mut u8, size: usize) -> *mut u8;
-    fn kern_miri_vmap_died(ptr: *mut u8);
     fn kern_miri_link_section_copy(name: *const u8, name_len: usize, dst: *mut u8);
 
     // 页表与快表
-    fn kern_miri_get_root_page_table() -> usize;
     fn kern_miri_set_root_page_table(paddr: usize);
     fn kern_miri_tlb_flush_addr(vaddr: usize);
     fn kern_miri_tlb_flush_all(global: bool);
 
     // 整块拷贝与可缺页访问；fault 为空，或指向两个 usize
     fn kern_miri_copy(dst: *mut u8, src: *const u8, len: usize, fault: *mut usize) -> usize;
-    fn kern_miri_fill(dst: *mut u8, value: u8, len: usize, fault: *mut usize) -> usize;
     fn kern_miri_atomic_load_u32(ptr: *const u32, fault: *mut usize) -> u32;
     fn kern_miri_atomic_cmpxchg_u32(ptr: *mut u32, expected: u32, new: u32, fault: *mut usize) -> u32;
 

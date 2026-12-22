@@ -84,7 +84,7 @@ Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在
 
 r[kernel-allocation.dragonos]
 
-DragonOS 将分配出来的页帧立即作为 Rust 内存使用。移植层的包装函数 `pages_born` 先按物理地址和页数通知 `alloc_pages`，再用线性映射中的指针和字节数通知 `pool_born`；归还时 `pages_died` 按相反的次序通知。slab 在块内交付小对象，由全局分配器按布局通知 `object_born` 和 `object_died`。`vmalloc` 的虚拟连续区域可以跨越不连续的物理页帧，用 `vmap_born` 和 `vmap_died` 记录这段映射的对象边界。
+DragonOS 将分配出来的页帧立即作为 Rust 内存使用。移植层的包装函数 `pages_born` 先按物理地址和页数通知 `alloc_pages`，再用线性映射中的指针和字节数通知 `pool_born`；归还时 `pages_died` 按相反的次序通知。slab 在块内交付小对象，由全局分配器按布局通知 `object_born` 和 `object_died`。`vmalloc` 的虚拟连续区域可以跨越不连续的物理页帧，同样用 `pool_born` 和 `pool_died` 声明，KMiri 按页表找到各页帧。
 
 ### BlueOS：无 MMU 的 DRAM pool 加对象通知
 

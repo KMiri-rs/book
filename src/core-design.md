@@ -94,7 +94,7 @@ Unused --alloc_pages--> Untyped（裸内存） --pool_born--> Typed（块）
 r[core.page-state.implementation]
 
 * 星绽和 DragonOS 开页表，有页帧层：星绽在页分配器交出页帧时调 `alloc_pages`，slab 页、页表页、页帧元数据数组、CPU-local 存储和内核栈再 `pool_born` 成块；DragonOS 原生不区分有类型和无类型页帧，`alloc_pages` 之后立刻 `pool_born`。Tock 和 BlueOS 关页表，没有页帧层。覆盖范围取决于移植层是否在每条分配和回收路径上发出通知；漏通知会让页帧状态与内核实际状态失去同步。
-* 裸页帧上的整块操作（`kern_miri_copy`、`kern_miri_fill`）连同「哪些字节已初始化」一起处理，不会因为一次复制就把未初始化的数据当成已初始化；带指针来源的字节不能写进裸页帧，遇到时报不支持。
+* 裸页帧上的整块操作（`kern_miri_copy`）连同「哪些字节已初始化」一起处理，不会因为一次复制就把未初始化的数据当成已初始化；带指针来源的字节不能写进裸页帧，遇到时报不支持。
 * `pool_born` 落在裸页帧上时，块继承页帧原有的字节和初始化状态。
 
 <details>
@@ -116,7 +116,7 @@ r[core.page-table.design]
 
 **页表格式。** KMiri 自己定了一种页表格式：4 级，每项 8 字节，页大小 4 KiB，第 3、2 级可以是大页，各位的含义见[格式](core-design/kernel-interface-semantics.md#r-ifs.page-table.format)。两种编译目标都用这一种。位的位置和 x86-64 相同，内核通用部分的页表代码（建表、释放、冲刷次序）不用改，移植层只提供这种格式的表项类型。创建页表页、填写页表项的代码都作为普通 Rust 代码被解释执行，并接受检查。
 
-**根页表。** 真实 CPU 用一个寄存器保存当前页表的根地址。每个 CPU 各有一个根：内核切换页表时调用 `kern_miri_set_root_page_table`，设置的是执行这次调用的 CPU 的根；读取用 `kern_miri_get_root_page_table`。从核启动时继承启动它的 CPU 的根。
+**根页表。** 真实 CPU 用一个寄存器保存当前页表的根地址。每个 CPU 各有一个根：内核切换页表时调用 `kern_miri_set_root_page_table`，设置的是执行这次调用的 CPU 的根；当前是哪个根，由移植层自己记。从核启动时继承启动它的 CPU 的根。
 
 **启动页表。** 内核启动初期通常用汇编建一张临时页表，之后才进入 Rust 代码。KMiri 无法执行这段汇编，所以在开始解释前替内核建好一张启动页表：映射内核代码区，并提供一段线性映射供早期初始化使用。之后内核建立并切换到自己的完整页表。
 
@@ -241,11 +241,11 @@ r[core.smp.implementation]
 ## Shims API 设计
 r[core.shims]
 
-前面各节中，内核在关键时刻告诉 KMiri 发生了什么，靠的都是 Shims。Shims 是一组由解释器直接实现的函数，共 45 个，名字都以 `kern_miri_` 开头：内核像调用普通 `extern` 函数一样调用它们，KMiri 不去解释函数体，而是更新自己的状态。
+前面各节中，内核在关键时刻告诉 KMiri 发生了什么，靠的都是 Shims。Shims 是一组由解释器直接实现的函数，共 35 个，名字都以 `kern_miri_` 开头：内核像调用普通 `extern` 函数一样调用它们，KMiri 不去解释函数体，而是更新自己的状态。
 
 需要内核主动通知，是因为这些信息不在 Rust 代码的语义里：一页分给了谁、现在用来存什么、当前的根页表是哪张、下一个运行哪个任务。在真实机器上，它们要么只存在于内核自己的数据结构中，要么由汇编写进 CPU 寄存器，解释器无从推断。KMiri 尽量只对这类事件要求通知，其余逻辑仍由内核原有代码完成（见[设计目标与原则](goals-and-principles.md)）。
 
-除了 Shims，接口还有两个面不需要内核改代码：机器描述 `kmiri.toml`，和 KMiri 对设备寄存器读写、整块拷贝的识别。接口的全集、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)；每个原语的准确语义见[下一章](core-design/kernel-interface-semantics.md)。
+除了 Shims，接口还有三个面：机器描述 `kmiri.toml`，启动时交给内核的启动信息表，和 KMiri 对设备寄存器读写、整块拷贝的识别。接口的全集、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)；每个原语的准确语义见[下一章](core-design/kernel-interface-semantics.md)。
 
 <!-- Permanent source links pinned to KMiri 5bbf41b and the kernel commits of the kernel-interface chapter. -->
 [kmiri]: https://github.com/KMiri-rs/KMiri/tree/7be66f0510aa5778075501e3f57cb0da9998e739
