@@ -25,14 +25,14 @@ KMiri 是基于 Miri 的 Rust 内核执行与检查环境：为选定的内核�
 
 r[overview.kernel.roadmap]
 
-以下为[总仓库 fdac11c][root] 固定的源码和配置。表中列出可以从代码核对的执行路径，测试结果需另附具体运行记录。四个内核共用[内核接口与移植规范](core-design/kernel-interface.md#r-iface.porting)。
+以下为[总仓库 1456ca1][root] 固定的源码和配置。表中列出可以从代码核对的执行路径，测试结果需另附具体运行记录。四个内核共用[内核接口与移植规范](core-design/kernel-interface.md#r-iface.porting)，跑在同一种抽象机器上：没有真实平台的中断控制器、定时器和串口芯片，设备只有 virtio-mmio 一族。
 
 | 内核与目标 | 入口和可观察路径 | 验证边界 |
 | --- | --- | --- |
-| 星绽（Asterinas，x86-64 框架内核） | [OSDK 测试内核][init]创建任务并让出 CPU。[从核启动][ap]和[跨核 TLB 失效用例][shootdown]使用各自的栈和页表上下文。 | 单核初始化、SMP 测试和完整内核运行分别统计。 |
-| DragonOS（x86-64） | [启动脚本与配置][dragon]从内核入口运行到 init，支持 initramfs 或 VirtIO 块设备。可选双核配置，用户态用系统调用脚本驱动。 | 内核运行原生 Rust 系统调用路径，用户程序的机器指令不参与解释。 |
-| Tock（RV32/RV64 微内核） | [KMiri 板][tock]在无分页模式下复用原生板级初始化，接入 CLINT、PLIC、UART。应用脚本通过 [PMP 与 trap 适配][riscv]进入内核。 | 空板没有后续可唤醒事件时会停在等待中断处。检验应用路径需要加载对应应用和脚本。 |
-| BlueOS（RV64） | [GN 构建入口][blueos]使用内核自己的分配器和调度器。[机器配置][bos-config]启用两个 hart，[启动宏][bootstrap]启动从核并接入上下文切换。 | 逐项核对选中的内核测试、实际执行的核和终止原因。 |
+| 星绽（Asterinas，框架内核，编译目标 x86-64） | [OSDK 测试内核][init]创建任务并让出 CPU。[从核启动][ap]和[跨核 TLB 失效用例][shootdown]使用各自的栈和页表上下文。 | 单核初始化、SMP 测试和完整内核运行分别统计。 |
+| DragonOS（编译目标 x86-64） | [启动脚本与配置][dragon]从内核入口运行到 init，再由用户程序的步骤文件关机。根文件系统可以是 initramfs 或 VirtIO 块设备，CPU 可以是一个或两个。 | 内核执行自己的系统调用路径，用户程序的机器指令不参与解释。 |
+| Tock（编译目标 RV64，微内核） | 两块 KMiri 板：[内核自测板][tock]，和按 Tock 自己的 QEMU CI 配置的[应用测试板][tock-ci]。没有页表。应用的步骤文件通过[架构层][tock-arch]进入内核，每次内存访问按内存保护表检查。 | 没有应用、也没有后续事件时，运行以 `all started CPUs are halted` 结束，这是内核自测板的正常结尾。检验应用路径需要加载对应应用和步骤文件。 |
+| BlueOS（编译目标 RV64） | [GN 构建入口][blueos]使用内核自己的分配器和调度器。[机器配置][bos-config]有两个 CPU、没有设备，[架构层][bootstrap]启动从核并接入上下文切换。 | 逐项核对选中的内核测试、实际执行的核和终止原因。 |
 
 Rust for Linux 的[单测与 doctest](appendix/rust-for-linux.md)需要单独说明外部 C 代码的处理方式。Redox 的 [RMM 示例][redox]使用 `EmulateArch`。这两类模块路径不能证明整个内核已经在 KMiri 下启动。
 
@@ -40,14 +40,15 @@ Rust for Linux 的[单测与 doctest](appendix/rust-for-linux.md)需要单独说
 
 见[运行与调试](running-and-debugging.md)。OSDK 负责构建星绽的测试内核，其他内核使用自己的构建入口。各入口最终需要将目标架构的 MIR、机器配置和运行参数交给同一版本的 KMiri。
 
-[root]: https://github.com/TongmingLAIC/KMiri-rs/tree/fdac11c7356f33fa173c9fa8f0e865ccdc3102be
-[init]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tests/init/src/lib.rs
-[ap]: https://github.com/KMiri-rs/asterinas/blob/c3fd7b1e301338736271bf7a169fb8fe9fbc1af9/ostd/src/arch/miri/boot/smp.rs
-[shootdown]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/tests/smp-tlb-shootdown/src/lib.rs
-[dragon]: https://github.com/KMiri-rs/DragonOS/blob/510883739fc6018e8eb56dac49e313d4b4611df7/tools/kmiri/README.md
-[tock]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/boards/configurations/qemu_rv64_virt/qemu_rv64_virt-kmiri/README.md
-[riscv]: https://github.com/KMiri-rs/tock/blob/e4e8aeb40d46b16384a19db34f82fe2eece5ee8f/arch/kmiri/README.md
-[blueos]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/blueos/README.md
-[bos-config]: https://github.com/TongmingLAIC/KMiri-rs/blob/fdac11c7356f33fa173c9fa8f0e865ccdc3102be/blueos/kmiri.toml
-[bootstrap]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/2f377752128a41bc155083ab28068eb2d7b9557e/kernel/kernel/src/arch/kmiri/mod.rs
+[root]: https://github.com/TongmingLAIC/KMiri-rs/tree/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5
+[init]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tests/init/src/lib.rs
+[ap]: https://github.com/KMiri-rs/asterinas/blob/f4822c515f6525d84da8c10b6eb0aa960828e0de/ostd/src/arch/miri/boot/smp.rs
+[shootdown]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tests/smp-tlb-shootdown/src/lib.rs
+[dragon]: https://github.com/KMiri-rs/DragonOS/blob/15234732d9152ce3e7afb63699284c2e57c8d44e/tools/kmiri/README.md
+[tock]: https://github.com/KMiri-rs/tock/blob/3f97e5a4b45045a91534ca0f0ec574158114bc0b/boards/configurations/kmiri/kmiri-test-kernel/README.md
+[blueos]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/README.md
+[bos-config]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/kmiri.toml
+[bootstrap]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/4127846383269dbc52ffc9900c1dd019028501f1/kernel/kernel/src/arch/kmiri/mod.rs
 [redox]: https://github.com/KMiri-rs/Redox/blob/f01a561d85a2e02e90e997f81241cce938c56354/rmm/src/main.rs
+[tock-ci]: https://github.com/KMiri-rs/tock/blob/3f97e5a4b45045a91534ca0f0ec574158114bc0b/boards/configurations/kmiri/kmiri-test-ci/README.md
+[tock-arch]: https://github.com/KMiri-rs/tock/blob/3f97e5a4b45045a91534ca0f0ec574158114bc0b/arch/kmiri/README.md
