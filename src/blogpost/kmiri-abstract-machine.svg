@@ -35,7 +35,7 @@
   <g id="kernel-input">
     <rect x="40" y="138" width="1000" height="194" rx="10" class="panel"/>
     <text x="70" y="192" class="h" style="text-anchor:start">Rust 内核</text>
-    <text x="1008" y="191" class="" style="text-anchor:end">星绽  ·  DragonOS  ·  Tock  ·  BlueOS</text>
+    <text x="1008" y="191" class="" style="text-anchor:end">星绽  ·  Tock  ·  BlueOS  ·  X-Kernel  ·  DragonOS</text>
     <path d="M68 205H1012 M68 267H1012" class="rule"/>
     <text x="70" y="247" class="sub" style="text-anchor:start">架构移植层</text>
     <text x="1008" y="246" class="" style="text-anchor:end">启动入口　中断处理　上下文切换　分配通知</text>
