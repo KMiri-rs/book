@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1440 2232" role="img" aria-labelledby="title desc" lang="zh-CN">
   <title id="title">KMiri · 面向 Rust 内核的抽象机器</title>
-  <desc id="desc">内核及其移植层编译为 MIR。解释器按照抽象机器的规则推进执行。机器描述决定初始环境。执行、内存、并发和设备模型共享运行状态，动态检查贯穿执行。白色功能沿用上游，黄色为新增，蓝色为修改。悬停可查看源码。</desc>
+  <desc id="desc">内核、移植层和可选的 Rust 用户程序编译为 MIR。解释器按照抽象机器的规则推进执行。机器描述决定初始环境。执行、内存、并发和设备模型共享运行状态，动态检查贯穿执行。白色功能沿用上游，黄色为新增，蓝色为修改。悬停可查看源码。</desc>
   <defs>
     <style>
       text {font: 30px "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;fill:#142c44;text-anchor:middle}
@@ -36,9 +36,11 @@
     <rect x="40" y="138" width="1000" height="194" rx="10" class="panel"/>
     <text x="70" y="192" class="h" style="text-anchor:start">Rust 内核</text>
     <text x="1008" y="191" class="" style="text-anchor:end">星绽  ·  DragonOS  ·  Tock  ·  BlueOS</text>
-    <path d="M68 219H1012" class="rule"/>
-    <text x="70" y="287" class="sub" style="text-anchor:start">架构移植层</text>
-    <text x="1008" y="286" class="" style="text-anchor:end">启动入口　中断处理　上下文切换　分配通知</text>
+    <path d="M68 205H1012 M68 267H1012" class="rule"/>
+    <text x="70" y="247" class="sub" style="text-anchor:start">架构移植层</text>
+    <text x="1008" y="246" class="" style="text-anchor:end">启动入口　中断处理　上下文切换　分配通知</text>
+    <text x="70" y="311" class="sub" style="text-anchor:start">用户程序（可选）</text>
+    <text x="1008" y="310" style="text-anchor:end">安全 Rust 函数　·　kmiri_user</text>
     <path d="M540 332V412" class="wire"/>
     <text x="561" y="383" class="note" style="text-anchor:start">rustc 编译为 MIR</text>
   </g>
@@ -49,7 +51,7 @@
     <path d="M1096 270H1374" class="rule"/>
     <text x="1235" y="324" class="" style="text-anchor:middle">CPU 与内存布局</text>
     <text x="1235" y="376" class="" style="text-anchor:middle">设备与中断源</text>
-    <text x="1235" y="428" class="" style="text-anchor:middle">用户程序步骤</text>
+    <text x="1235" y="428" class="" style="text-anchor:middle">定点中断注入</text>
     <text x="1235" y="480" class="" style="text-anchor:middle">多核切换策略</text>
     <g class="component" data-src="src/mirch/config_toml.rs">
       <title>配置解析 · src/mirch/config_toml.rs</title>
@@ -62,7 +64,7 @@
   <g id="interpreter">
     <rect x="40" y="415" width="1000" height="170" rx="10" class="panel"/>
     <text x="68" y="470" class="h" style="text-anchor:start">MIR 解释器</text>
-    <text x="1010" y="468" class="note" style="text-anchor:end">逐步执行内核代码</text>
+    <text x="1010" y="468" class="note" style="text-anchor:end">逐步执行内核与用户程序</text>
     <g class="component" data-src="src/eval.rs">
       <title>解释执行 · src/eval.rs</title>
     <rect x="60" y="503" width="231" height="60" rx="6" class="modified"/>
@@ -136,10 +138,10 @@
       <rect x="84" y="1063" width="299" height="60" rx="6" class="added"/>
       <text x="233" y="1104" class="" style="text-anchor:middle">多核交错执行</text>
       </g>
-      <g class="component" data-src="src/shims/kmiri_user.rs">
-        <title>用户态步骤执行 · src/shims/kmiri_user.rs</title>
+      <g class="component" data-src="src/shims/kmiri_user_flow.rs">
+        <title>用户态暂停与恢复 · src/shims/kmiri_user_flow.rs</title>
       <rect x="395" y="1063" width="299" height="60" rx="6" class="added"/>
-      <text x="544" y="1104" class="" style="text-anchor:middle">用户态步骤执行</text>
+      <text x="544" y="1104" class="" style="text-anchor:middle">用户态暂停与恢复</text>
       </g>
       <g class="component" data-src="src/shims/foreign_items.rs" data-symbol="kern_miri_timer_set">
         <title>时钟与定时器 · src/shims/foreign_items.rs · kern_miri_timer_set</title>
@@ -370,6 +372,6 @@
     <text x="1226" y="2109" class="" style="text-anchor:middle">借用栈视图</text>
     </g>
   </g>
-  <text x="40" y="2203" class="note" style="text-anchor:start">Miri 5e8df101b  →  KMiri c053cfb99</text>
+  <text x="40" y="2203" class="note" style="text-anchor:start">Miri 5e8df101b  →  KMiri ab743c1f5</text>
   <text x="1400" y="2203" class="note" style="text-anchor:end">按功能标色  ·  悬停查看源码位置</text>
 </svg>
