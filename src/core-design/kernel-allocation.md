@@ -137,17 +137,17 @@ r[kernel-allocation.sources]
 - BlueOS 的[池配置][pool]和[分配器通知封装][blueos]。
 - Tock 的[板级配置][board]、[进程内存分配][process]和[对象通知][tock]。
 
-[object]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/alloc_addresses/kernel_object.rs
-[phys]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/physical_mem.rs
-[frames]: https://github.com/KMiri-rs/asterinas/blob/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c/ostd/src/mm/frame/allocator.rs
-[slab]: https://github.com/KMiri-rs/asterinas/blob/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c/ostd/src/mm/heap/slab.rs
-[heap]: https://github.com/KMiri-rs/asterinas/blob/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c/ostd/src/mm/heap/mod.rs
-[notify]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/arch/kmiri/primitives.rs
-[vmap]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/mm/vmalloc.rs
+[object]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/alloc_addresses/kernel_object.rs
+[phys]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/physical_mem.rs
+[frames]: https://github.com/KMiri-rs/asterinas/blob/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/mm/frame/allocator.rs
+[slab]: https://github.com/KMiri-rs/asterinas/blob/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/mm/heap/slab.rs
+[heap]: https://github.com/KMiri-rs/asterinas/blob/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/mm/heap/mod.rs
+[notify]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/arch/kmiri/primitives.rs
+[vmap]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/mm/vmalloc.rs
 [pool]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/kmiri.toml
 [blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/kernel/kernel/src/allocator/notify.rs
-[board]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/boards/configurations/kmiri/kmiri-test-ci/kmiri.toml
-[process]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/kernel/src/process_standard.rs
-[tock]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/kernel/src/object_notify.rs
-[buddy]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/mm/allocator/buddy.rs
-[dos-heap]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/mm/allocator/kernel_allocator.rs
+[board]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/boards/configurations/kmiri/kmiri-test-ci/kmiri.toml
+[process]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/kernel/src/process_standard.rs
+[tock]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/kernel/src/object_notify.rs
+[buddy]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/mm/allocator/buddy.rs
+[dos-heap]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/mm/allocator/kernel_allocator.rs

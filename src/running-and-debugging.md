@@ -62,11 +62,11 @@
 [toolchain]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/rust-toolchain.toml
 [install]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/install_miri_osdk.sh
 [asterinas]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tests/asterinas.toml
-[make]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/Makefile
-[dragon]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/tools/kmiri/run.sh
-[board]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/boards/configurations/kmiri/kmiri-test-kernel/README.md
+[make]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/Makefile
+[dragon]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/tools/kmiri/run.sh
+[board]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/boards/configurations/kmiri/kmiri-test-kernel/README.md
 [blueos]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/README.md
 [runner]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/run.sh
-[entry]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/eval.rs
-[diagnostics]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/bin/miri.rs
-[tock-ci]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/boards/configurations/kmiri/kmiri-test-ci/README.md
+[entry]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/eval.rs
+[diagnostics]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/bin/miri.rs
+[tock-ci]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/boards/configurations/kmiri/kmiri-test-ci/README.md

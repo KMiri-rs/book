@@ -124,7 +124,7 @@ KMiri 一次只执行一个 CPU。发生下面的事件时，执行权才转移�
 
 **定点切核。** 随机切换很难落进只有几个基本块宽的窗口。`[[smp.switch]]` 指定一个程序点，CPU 执行到那里就让给另一个可运行的 CPU。程序点的写法和定点注入中断 `[[irq.inject]]` 一样：函数名 `function`（加 `exact` 表示全名相等）、`within`（栈上要有这个函数）、基本块 `block`、语句 `statement`。不写 `occurrence` 时每次到达都切换；写了只在第几次到达时切换，各 CPU 的到达合起来计数。是否开中断不影响。它和 `switch_rate` 互不相干：把 `switch_rate` 设成 0，就只在这些点（以及程序自己的让出）换 CPU，两个 CPU 在同一个点上轮流执行。要找程序点，可以用 `[irq] list_points` 列出某个函数经过的所有点。
 
-DragonOS 移植层的测试用它检查「当前在用户态」的标记是不是每个 CPU 一份：在 `user_mode` 里开中断的地方切核，另一个 CPU 进出用户态，正好发生在这个 CPU 写好标记之后、中断到来之前。
+DragonOS 移植层的测试用它让两个 CPU 轮流返回用户态，同时在用户态里注入时钟中断。
 
 ## 从核怎样启动
 
@@ -226,9 +226,9 @@ switch_rate = 0.01  # 基本块末尾换 CPU 的概率，默认 0.01
 seed = 0            # CPU 交错的随机种子，默认 0
 
 [[smp.switch]]      # 定点切核，可以有多条
-function = "insn::sti"
-within = "user::user_mode"
-block = 0           # 第 0 个基本块的第 0 条语句（statement 默认 0）
+function = "user::run"
+within = "process::user_start"
+block = 2           # 第 2 个基本块的第 0 条语句（statement 默认 0）
 # occurrence = 3    # 只在第 3 次到达时切换；不写则每次都切换
 ```
 
