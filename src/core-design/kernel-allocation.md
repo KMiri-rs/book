@@ -84,7 +84,7 @@ Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在
 
 r[kernel-allocation.dragonos]
 
-DragonOS 将分配出来的页帧立即作为 Rust 内存使用。移植层的包装函数 `pages_born` 先按物理地址和页数通知 `alloc_pages`，再用线性映射中的指针和字节数通知 `pool_born`；归还时 `pages_died` 按相反的次序通知。slab 在块内交付小对象，由全局分配器按布局通知 `object_born` 和 `object_died`。`vmalloc` 的虚拟连续区域可以跨越不连续的物理页帧，用 `vmap_born` 和 `vmap_died` 记录这段映射的对象边界。
+DragonOS 将分配出来的页帧立即作为 Rust 内存使用。移植层的包装函数 `pages_born` 先按物理地址和页数通知 `alloc_pages`，再用线性映射中的指针和字节数通知 `pool_born`；归还时 `pages_died` 按相反的次序通知。slab 在块内交付小对象，由全局分配器按布局通知 `object_born` 和 `object_died`。`vmalloc` 的虚拟连续区域可以跨越不连续的物理页帧，同样用 `pool_born` 和 `pool_died` 声明，KMiri 按页表找到各页帧。
 
 ### BlueOS：无 MMU 的 DRAM pool 加对象通知
 
@@ -137,17 +137,17 @@ r[kernel-allocation.sources]
 - BlueOS 的[池配置][pool]和[分配器通知封装][blueos]。
 - Tock 的[板级配置][board]、[进程内存分配][process]和[对象通知][tock]。
 
-[object]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/alloc_addresses/kernel_object.rs
-[phys]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/physical_mem.rs
-[frames]: https://github.com/KMiri-rs/asterinas/blob/f69d90fcebe864ce99516191874659229e279584/ostd/src/mm/frame/allocator.rs
-[slab]: https://github.com/KMiri-rs/asterinas/blob/f69d90fcebe864ce99516191874659229e279584/ostd/src/mm/heap/slab.rs
-[heap]: https://github.com/KMiri-rs/asterinas/blob/f69d90fcebe864ce99516191874659229e279584/ostd/src/mm/heap/mod.rs
-[notify]: https://github.com/KMiri-rs/DragonOS/blob/da3a6bb5fd4e9ea1b0a2fdc29955b8d9f2218c5c/kernel/src/arch/kmiri/primitives.rs
-[vmap]: https://github.com/KMiri-rs/DragonOS/blob/da3a6bb5fd4e9ea1b0a2fdc29955b8d9f2218c5c/kernel/src/mm/vmalloc.rs
+[object]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/alloc_addresses/kernel_object.rs
+[phys]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/physical_mem.rs
+[frames]: https://github.com/KMiri-rs/asterinas/blob/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c/ostd/src/mm/frame/allocator.rs
+[slab]: https://github.com/KMiri-rs/asterinas/blob/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c/ostd/src/mm/heap/slab.rs
+[heap]: https://github.com/KMiri-rs/asterinas/blob/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c/ostd/src/mm/heap/mod.rs
+[notify]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/arch/kmiri/primitives.rs
+[vmap]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/mm/vmalloc.rs
 [pool]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/kmiri.toml
-[blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/3459e7382f61d2dd74c0997fcae6d110d3cad7fd/kernel/kernel/src/allocator/notify.rs
-[board]: https://github.com/KMiri-rs/tock/blob/670e409e246f49ff1dc12bb28ef1a3f10df04366/boards/configurations/kmiri/kmiri-test-ci/kmiri.toml
-[process]: https://github.com/KMiri-rs/tock/blob/670e409e246f49ff1dc12bb28ef1a3f10df04366/kernel/src/process_standard.rs
-[tock]: https://github.com/KMiri-rs/tock/blob/670e409e246f49ff1dc12bb28ef1a3f10df04366/kernel/src/object_notify.rs
-[buddy]: https://github.com/KMiri-rs/DragonOS/blob/da3a6bb5fd4e9ea1b0a2fdc29955b8d9f2218c5c/kernel/src/mm/allocator/buddy.rs
-[dos-heap]: https://github.com/KMiri-rs/DragonOS/blob/da3a6bb5fd4e9ea1b0a2fdc29955b8d9f2218c5c/kernel/src/mm/allocator/kernel_allocator.rs
+[blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/kernel/kernel/src/allocator/notify.rs
+[board]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/boards/configurations/kmiri/kmiri-test-ci/kmiri.toml
+[process]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/kernel/src/process_standard.rs
+[tock]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/kernel/src/object_notify.rs
+[buddy]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/mm/allocator/buddy.rs
+[dos-heap]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/mm/allocator/kernel_allocator.rs

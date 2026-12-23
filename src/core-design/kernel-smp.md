@@ -36,7 +36,7 @@ r[kernel-smp.sources]
 
 [程序点切换][points]、[CPU 调度][scheduler]、[CPU 的状态与上下文][thread]、[核间中断][irq]、[多核设计说明](../smp/design.md)
 
-[points]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/irq_points.rs
-[scheduler]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/concurrency/scheduler.rs
-[thread]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/concurrency/thread.rs
-[irq]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/irq.rs
+[points]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/irq_points.rs
+[scheduler]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/concurrency/scheduler.rs
+[thread]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/concurrency/thread.rs
+[irq]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/irq.rs
