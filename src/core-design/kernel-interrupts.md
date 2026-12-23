@@ -9,7 +9,7 @@ r[kernel-interrupts.features]
 | 子项 | 状态 | 范围与限制 |
 | --- | :---: | --- |
 | 每 CPU 的中断总开关 | √ | `irq_enable`、`irq_disable`、`irq_is_enabled`。开机时所有 CPU 都关着。 |
-| 内核登记的中断入口 | √ | 整台机器一个，由 KMiri 在被打断的上下文里调用，内核自己的 Rust 处理路径随后照常执行。 |
+| 内核登记的中断入口 | √ | 整台机器一个，只管打断内核代码的中断，由 KMiri 在被打断的上下文里调用，内核自己的 Rust 处理路径随后照常执行。 |
 | 定时器 | √ | 见[定时器与设备事件](kernel-timers-events.md)。 |
 | 核间中断 | √ | 不带类型，重复发送合并成一次。要区分类型的内核在移植层放每 CPU 的位图。 |
 | 设备中断线 | √ | 按电平处理：设备的中断状态不为 0 时有效。可以逐条屏蔽、应答、选目标 CPU。 |
@@ -18,7 +18,7 @@ r[kernel-interrupts.features]
 | 周期、固定计数、随机和定点注入 | √ | 种子固定时可重放，覆盖仍受候选点和配置限制。 |
 | 处理函数重新开中断后的嵌套 | √ | 进入时关中断。处理函数里自己打开后可以嵌套，见[解释器自测][nested]和[星绽 bottom half 用例][bh]。 |
 | 中断返回时抢占 | √ | 处理函数里可以直接切换上下文，见[自测][switch]。 |
-| 用户程序运行期间的中断 | √ | `user_step` 提前返回，由移植层走内核「从用户态进中断」的路径。 |
+| 用户程序运行期间的中断 | √ | `user_step` 返回，说明是哪种中断；移植层直接调内核「从用户态进中断」的路径。 |
 | 中断优先级和中断向量 | - | 同时有几个能投递时次序固定：核间中断、定时器、设备线按线号从小到大。 |
 | 不可屏蔽中断和同步异常 | - | 用户程序的缺页有单独的返回路径，不走中断入口。 |
 | APIC、IOAPIC、PLIC、CLINT 等真实控制器 | × | 它们的差别由各内核的移植层吸收。原生的控制器驱动和入口汇编不执行，里面的错误查不到。 |
@@ -39,11 +39,11 @@ r[kernel-interrupts.sources]
 
 [中断源、挂起与投递][irq]、[程序点注入][points]、[派发、停机与唤醒][scheduler]、[定点注入自测][point-uaf]、[不清设备状态的自测][not-cleared]
 
-[irq]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/irq.rs
-[points]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/irq_points.rs
-[scheduler]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/concurrency/scheduler.rs
-[nested]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/pass/kmiri/irq-nested-timer.rs
+[irq]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/irq.rs
+[points]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/irq_points.rs
+[scheduler]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/concurrency/scheduler.rs
+[nested]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/tests/pass/kmiri/irq-nested-timer.rs
 [bh]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tests/irq-nested-bottom-half/src/lib.rs
-[switch]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/pass/kmiri/irq-handler-switches-context.rs
-[point-uaf]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/fail/kmiri/irq-point-in-block-uaf.rs
-[not-cleared]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/pass/kmiri/irq-line-status-not-cleared.rs
+[switch]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/tests/pass/kmiri/irq-handler-switches-context.rs
+[point-uaf]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/tests/fail/kmiri/irq-point-in-block-uaf.rs
+[not-cleared]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/tests/pass/kmiri/irq-line-status-not-cleared.rs

@@ -2,7 +2,7 @@
 
 本章讲一个内核怎样接入 KMiri：解释器向内核提供哪些东西，内核为此允许改哪些地方，四个内核各用了什么。每个原语的准确语义、机器描述的写法和报错的读法在[下一章](kernel-interface-semantics.md)。
 
-所有数字和「谁在用」都按这些版本核对：KMiri [dc4508f][kmiri]，星绽 [c2e2b56][ast]，DragonOS [f5ea217][dos]，Tock [6e85cab][tock]，BlueOS [10a3355][bos]。
+所有数字和「谁在用」都按这些版本核对：KMiri [313f646][kmiri]，星绽 [82cb9e7][ast]，DragonOS [c8a99a8][dos]，Tock [a90f0ff][tock]，BlueOS [10a3355][bos]。
 
 用到的几个词：
 
@@ -23,12 +23,26 @@ r[iface.faces]
 ## 什么才做成原语
 r[iface.criteria]
 
-一件事能用前三个面解决，就不做原语。做成原语的只有两类理由，下面的表里用一个字标：
+一件事能用前三个面解决，就不做原语。原语只有两类，下面的表里用一个字标：
 
-- **替**：原生靠特权指令、汇编、中断控制器或定时器芯片完成的事，例如开关中断、切换上下文、设定时器。
-- **记**：KMiri 从代码里看不出来的事件，例如分配器交出一块内存、驱动把一段内存交给设备。原生构建下这类调用是空操作。
+- **操**（操作）：要机器做一件事。真机上靠特权指令、汇编，或中断控制器、定时器这类平台硬件完成，例如开关中断、切换上下文、设定时器。KMiri 的机器里没有这些硬件，所以由原语来做。
+- **声**（声明）：机器不用做事，但含义 MIR 看不出来，要由内核说明。例如分配器交出一块内存，在代码里只是算出一个指针；新建一条执行流，在真机上只是往栈里填几个数。
 
 原语里不出现任何真实处理器的寄存器、指令或中断控制器。同一套原语给 x86-64 目标的内核（星绽、DragonOS）和 RISC-V 目标的内核（Tock、BlueOS）用，语义没有按架构区分的地方。机器里也没有真实平台的设备：没有本地 APIC、IOAPIC、PLIC、CLINT、串口芯片、ACPI 表和 PCI 总线，只有 virtio-mmio 设备。
+
+### 为什么控制台是设备寄存器，中断和定时器却是指令
+r[iface.criteria.console]
+
+控制台输出是对一个寄存器的 volatile 写，而设定时器、屏蔽中断线、发核间中断都是指令。
+
+**决定的理由只有一条：它们改不改变接下来执行哪条 MIR。** 定时器、中断线、核间中断是机器自己的状态，决定什么时候打断内核、转去执行处理函数。控制台输出不改变接下来执行什么，也不改变什么是 UB，它只是给人看的，所以不进机器，和别的设备一样放在外面。
+
+为什么不把中断和定时器也做成寄存器？
+- 真机上两种做法都有，所以硬件给不出答案。RISC-V 的 CLINT 和旧式 APIC 用内存映射的寄存器；x2APIC、RISC-V 的 `stimecmp`、GICv3 的 CPU 接口用特权寄存器；8259 用 x86 的端口指令，LoongArch 用 `iocsr` 指令。
+- 做成寄存器，就要选定某一种中断控制器的布局，接口就不再和平台无关。控制台没有这个问题：它只有一个寄存器，一次写一个字节，没有布局可选。
+
+### 页表为什么由内核自己建
+r[iface.criteria.page-table]
 
 页表是有意留的例外：KMiri 用固定的四级、每项 8 字节的格式（[格式](kernel-interface-semantics.md#r-ifs.page-table.format)），内核照常自己建表、改表。建表、释放和冲刷的次序正是要查的对象，做成「映射一页」这样的原语就查不到了。
 
@@ -67,83 +81,83 @@ r[iface.primitives.irq]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`time_now`](kernel-interface-semantics.md#r-ifs.time) | 读虚拟时间 | 替 | ● | ● | ● | ● |
-| [`timer_set`](kernel-interface-semantics.md#r-ifs.timer) | 设本 CPU 的定时器 | 替 | ● | ● | ● | ● |
-| [`ipi_send`](kernel-interface-semantics.md#r-ifs.ipi) | 发核间中断 | 替 | ● | ● |  | ● |
-| [`irq_line_set_masked`](kernel-interface-semantics.md#r-ifs.irq-line) | 屏蔽、放开一条线 | 替 | ● | ● | ● |  |
-| [`irq_line_ack`](kernel-interface-semantics.md#r-ifs.irq-line) | 应答一条线 | 替 | ● | ● | ● |  |
-| [`irq_enable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 开本 CPU 的中断 | 替 | ● | ● | ● | ● |
-| [`irq_disable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 关本 CPU 的中断 | 替 | ● | ● | ● | ● |
-| [`irq_is_enabled`](kernel-interface-semantics.md#r-ifs.irq-entry) | 问中断开着没有 | 替 | ● | ● | ● | ● |
-| [`register_irq_entry`](kernel-interface-semantics.md#r-ifs.irq-entry) | 登记中断入口 | 替 | ● | ● | ● | ● |
-| [`wait_for_interrupt`](kernel-interface-semantics.md#r-ifs.wait) | 停机等中断 | 替 | ● | ● | ● | ● |
+| [`time_now`](kernel-interface-semantics.md#r-ifs.time) | 读虚拟时间 | 操 | ● | ● | ● | ● |
+| [`timer_set`](kernel-interface-semantics.md#r-ifs.timer) | 设本 CPU 的定时器 | 操 | ● | ● | ● | ● |
+| [`ipi_send`](kernel-interface-semantics.md#r-ifs.ipi) | 发核间中断 | 操 | ● | ● |  | ● |
+| [`irq_line_set_masked`](kernel-interface-semantics.md#r-ifs.irq-line) | 屏蔽、放开一条线 | 操 | ● | ● | ● |  |
+| [`irq_line_ack`](kernel-interface-semantics.md#r-ifs.irq-line) | 应答一条线 | 操 | ● | ● | ● |  |
+| [`irq_enable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 开本 CPU 的中断 | 操 | ● | ● | ● | ● |
+| [`irq_disable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 关本 CPU 的中断 | 操 | ● | ● | ● | ● |
+| [`irq_is_enabled`](kernel-interface-semantics.md#r-ifs.irq-entry) | 问中断开着没有 | 操 | ● | ● | ● | ● |
+| [`register_irq_entry`](kernel-interface-semantics.md#r-ifs.irq-entry) | 登记中断入口 | 操 | ● | ● | ● | ● |
+| [`wait_for_interrupt`](kernel-interface-semantics.md#r-ifs.wait) | 停机等中断 | 操 | ● | ● | ● | ● |
 
 ### CPU 与上下文切换
 r[iface.primitives.cpu]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`current_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 号 | 替 | ● | ● | ● | ● |
-| [`start_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 启动一个 CPU | 替 | ● | ● |  | ● |
-| [`cpu_stop`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 永久停下 | 替 | ● | ● |  |  |
-| [`context_create`](kernel-interface-semantics.md#r-ifs.context) | 新建内核执行上下文 | 替 | ● | ● |  | ● |
-| [`context_switch`](kernel-interface-semantics.md#r-ifs.context) | 切到另一个上下文 | 替 | ● | ● |  | ● |
-| [`jump`](kernel-interface-semantics.md#r-ifs.jump) | 从保存的程序位置继续 | 替 | ● |  |  | ● |
+| [`current_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 号 | 操 | ● | ● | ● | ● |
+| [`start_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 启动一个 CPU | 操 | ● | ● |  | ● |
+| [`cpu_stop`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 永久停下 | 操 | ● | ● |  |  |
+| [`context_create`](kernel-interface-semantics.md#r-ifs.context) | 新建内核执行上下文 | 声 | ● | ● |  | ● |
+| [`context_switch`](kernel-interface-semantics.md#r-ifs.context) | 切到另一个上下文 | 操 | ● | ● |  | ● |
+| [`jump`](kernel-interface-semantics.md#r-ifs.jump) | 从保存的程序位置继续 | 操 | ● |  |  | ● |
 
 ### 关机
 r[iface.primitives.boot]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`power_off`](kernel-interface-semantics.md#r-ifs.power-off) | 关机并给出退出码 | 替 | ● | ● | ● | ● |
+| [`power_off`](kernel-interface-semantics.md#r-ifs.power-off) | 关机并给出退出码 | 操 | ● | ● | ● | ● |
 
 ### DMA
 r[iface.primitives.dma]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`dma_map`](kernel-interface-semantics.md#r-ifs.dma) | 把内存交给设备 | 记 | ● | ● | ● |  |
-| [`dma_unmap`](kernel-interface-semantics.md#r-ifs.dma) | 把内存从设备收回 | 记 | ● | ● | ● |  |
+| [`dma_map`](kernel-interface-semantics.md#r-ifs.dma) | 把内存交给设备 | 声 | ● | ● | ● |  |
+| [`dma_unmap`](kernel-interface-semantics.md#r-ifs.dma) | 把内存从设备收回 | 声 | ● | ● | ● |  |
 
 ### 内存记账
 r[iface.primitives.memory]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`alloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页分配器交出页帧 | 记 | ● | ● |  |  |
-| [`dealloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页帧归还 | 记 | ● | ● |  |  |
-| [`pool_born`](kernel-interface-semantics.md#r-ifs.memory.block) | 这段内存成为一个 Rust 分配（块），页帧可以不连续 | 记 | ● | ● |  |  |
-| [`pool_died`](kernel-interface-semantics.md#r-ifs.memory.block) | 块归还，可以只还一部分 | 记 | ● | ● |  |  |
-| [`object_born`](kernel-interface-semantics.md#r-ifs.memory.object) | 分配器交出一个对象 | 记 | ● | ● | ● | ● |
-| [`object_died`](kernel-interface-semantics.md#r-ifs.memory.object) | 对象归还，布局不符就报错 | 记 | ● | ● | ● | ● |
-| [`object_realloc_begin`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象开始扩缩 | 记 |  |  |  | ● |
-| [`object_realloc_end`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象扩缩完成 | 记 |  |  |  | ● |
-| [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section) | 整段拷贝每 CPU 变量所在的链接段 | 替 | ● |  |  |  |
+| [`alloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页分配器交出页帧 | 声 | ● | ● |  |  |
+| [`dealloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页帧归还 | 声 | ● | ● |  |  |
+| [`pool_born`](kernel-interface-semantics.md#r-ifs.memory.block) | 这段内存成为一个 Rust 分配（块），页帧可以不连续 | 声 | ● | ● |  |  |
+| [`pool_died`](kernel-interface-semantics.md#r-ifs.memory.block) | 块归还，可以只还一部分 | 声 | ● | ● |  |  |
+| [`object_born`](kernel-interface-semantics.md#r-ifs.memory.object) | 分配器交出一个对象 | 声 | ● | ● | ● | ● |
+| [`object_died`](kernel-interface-semantics.md#r-ifs.memory.object) | 对象归还，布局不符就报错 | 声 | ● | ● | ● | ● |
+| [`object_realloc_begin`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象开始扩缩 | 声 |  |  |  | ● |
+| [`object_realloc_end`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象扩缩完成 | 声 |  |  |  | ● |
+| [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section) | 整段拷贝每 CPU 变量所在的链接段 | 声 | ● |  |  |  |
 
 ### 页表与快表
 r[iface.primitives.page-table]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`set_root_page_table`](kernel-interface-semantics.md#r-ifs.page-table.root) | 切换地址空间 | 替 | ● | ● |  |  |
-| [`tlb_flush_addr`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷快表里的一页 | 替 | ● | ● |  |  |
-| [`tlb_flush_all`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷整个快表 | 替 | ● | ● |  |  |
+| [`set_root_page_table`](kernel-interface-semantics.md#r-ifs.page-table.root) | 切换地址空间 | 操 | ● | ● |  |  |
+| [`tlb_flush_addr`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷快表里的一页 | 操 | ● | ● |  |  |
+| [`tlb_flush_all`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷整个快表 | 操 | ● | ● |  |  |
 
 ### 整块拷贝与可缺页访问
 r[iface.primitives.bulk]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`copy`](kernel-interface-semantics.md#r-ifs.bulk) | 整块拷贝，可缺页 | 替 | ● | ● |  |  |
-| [`atomic_load_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子读，可缺页 | 替 | ● | ● |  |  |
-| [`atomic_cmpxchg_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子比较交换，可缺页 | 替 | ● | ● |  |  |
+| [`copy`](kernel-interface-semantics.md#r-ifs.bulk) | 整块拷贝，可缺页 | 操 | ● | ● |  |  |
+| [`atomic_load_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子读，可缺页 | 操 | ● | ● |  |  |
+| [`atomic_cmpxchg_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子比较交换，可缺页 | 操 | ● | ● |  |  |
 
 ### 用户程序
 r[iface.primitives.user]
 
 | 原语 | 做什么 | 类 | A | D | T | B |
 |---|---|---|---|---|---|---|
-| [`user_step`](kernel-interface-semantics.md#r-ifs.user) | 进用户态，直到它下次需要内核 | 替 | ● | ● | ● |  |
+| [`user_step`](kernel-interface-semantics.md#r-ifs.user) | 进用户态，直到它下次需要内核 | 操 | ● | ● | ● |  |
 
 ### 各内核共用的情况
 r[iface.primitives.sharing]
@@ -168,38 +182,38 @@ r[iface.primitives.sharing]
 
 </details>
 
-[kmiri]: https://github.com/KMiri-rs/KMiri/tree/dc4508ff770634b15c8954d288aa52195927c827
-[ast]: https://github.com/KMiri-rs/asterinas/tree/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c
-[dos]: https://github.com/KMiri-rs/DragonOS/tree/f5ea217bf374df35f78e890994e8f85366deabef
-[tock]: https://github.com/KMiri-rs/tock/tree/6e85cabbe3ce5173df42c52d46c234a079fccc3c
+[kmiri]: https://github.com/KMiri-rs/KMiri/tree/313f646461c6d992e05143a452096a3745f275af
+[ast]: https://github.com/KMiri-rs/asterinas/tree/82cb9e795c6ebeb435c77d410a6896067de7afe4
+[dos]: https://github.com/KMiri-rs/DragonOS/tree/c8a99a8672de257f62671ee0f855b8ff2e4faeed
+[tock]: https://github.com/KMiri-rs/tock/tree/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066
 [bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/10a3355f1cb95420062996fab0cd151eab557e89
 [port-neutral]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.py
 [port-neutral-toml]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.toml
 [port-audit]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-audit.py
-[fi-time]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1021-L1063
-[fi-output]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1064-L1079
-[fi-irq]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1080-L1168
-[fi-boot]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/boot_info.rs
-[console-rs]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/bus.rs
-[fi-user]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1169-L1178
-[fi-cpu]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1179-L1214
-[fi-jump]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1215-L1283
-[fi-context]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1284-L1344
-[fi-pages]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1345-L1371
-[fi-object]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1372-L1389
-[fi-pool]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1390-L1406
-[fi-dma]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1407-L1425
-[fi-realloc]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1426-L1441
-[fi-pt]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1442-L1460
-[fi-link-copy]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1461-L1477
-[fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/foreign_items.rs#L1478-L1546
-[kernel-object]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/alloc_addresses/kernel_object.rs
-[dma-rs]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/dma.rs
-[irq-rs]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/irq.rs
-[user-rs]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/kmiri_user.rs
-[config]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/config_toml.rs
-[ast-arch]: https://github.com/KMiri-rs/asterinas/tree/c2e2b56ba17db6fe605ddf1affa2f9cae13c279c/ostd/src/arch/miri
-[dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/f5ea217bf374df35f78e890994e8f85366deabef/kernel/src/arch/kmiri/primitives.rs
-[tock-arch]: https://github.com/KMiri-rs/tock/blob/6e85cabbe3ce5173df42c52d46c234a079fccc3c/arch/kmiri/src/machine.rs
+[fi-time]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1021-L1063
+[fi-output]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1064-L1079
+[fi-irq]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1080-L1168
+[fi-boot]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/boot_info.rs
+[console-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/bus.rs
+[fi-user]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1169-L1177
+[fi-cpu]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1178-L1213
+[fi-jump]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1214-L1282
+[fi-context]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1283-L1343
+[fi-pages]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1344-L1370
+[fi-object]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1371-L1388
+[fi-pool]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1389-L1405
+[fi-dma]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1406-L1424
+[fi-realloc]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1425-L1440
+[fi-pt]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1441-L1459
+[fi-link-copy]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1460-L1476
+[fi-bulk]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/foreign_items.rs#L1477-L1545
+[kernel-object]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/alloc_addresses/kernel_object.rs
+[dma-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/dma.rs
+[irq-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/irq.rs
+[user-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/kmiri_user.rs
+[config]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/config_toml.rs
+[ast-arch]: https://github.com/KMiri-rs/asterinas/tree/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/arch/miri
+[dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/arch/kmiri/primitives.rs
+[tock-arch]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/arch/kmiri/src/machine.rs
 [bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/kernel/kernel/src/arch/kmiri/mod.rs
 [bos-notify]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/kernel/kernel/src/allocator/notify.rs
