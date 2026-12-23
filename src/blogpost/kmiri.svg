@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1000 1260" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">KMiri 架构设计</title>
+  <desc id="desc">适配后的 Rust 内核编译为 MIR，由 Miri 解释执行。配置文件描述抽象机器。KMiri 响应内核原语和设备访问，更新机器状态并投递中断。解释器内部将内核对象和多核交错接入 Miri 的动态检查，输出诊断和调试信息。</desc>
+  <defs>
+    <style>
+      text { font-family: "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif; fill:#152e44; font-size:28px }
+      .bold { font-weight:700 }
+      .heading { font-weight:700; font-size:34px }
+      .small { font-size:25px }
+      .blue { fill:#2058ab }
+      .teal { fill:#00695d }
+      .purple { fill:#6741a1 }
+      .light { fill:white }
+      .muted { fill:#496074 }
+      .wire { fill:none; stroke:#486277; stroke-width:3.5; marker-end:url(#arrow) }
+      .icon { fill:none; stroke:currentColor; stroke-width:3.5; stroke-linecap:round; stroke-linejoin:round }
+    </style>
+    <marker id="arrow" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L12 6 0 12Z" fill="#486277"/></marker>
+    <g id="chip" class="icon">
+      <rect x="8" y="8" width="44" height="44" rx="7"/>
+      <rect x="20" y="20" width="20" height="20" rx="3"/>
+      <path d="M19 0v8m11-8v8m11-8v8M19 52v8m11-8v8m11-8v8M0 19h8m-8 11h8m-8 11h8M52 19h8m-8 11h8m-8 11h8"/>
+    </g>
+  </defs>
+  <rect width="1000" height="1260" fill="#f6f8fb"/>
+  <g id="header">
+    <rect width="1000" height="124" fill="#102c42"/>
+    <use href="#chip" x="45" y="32" color="#63e0c8"/>
+    <text x="132" y="82" class="bold light" style="font-size:54px">KMiri 架构设计</text>
+    <text x="956" y="75" text-anchor="end" style="fill:#bfe3ed">Rust 内核动态检测</text>
+  </g>
+  <g id="inputs">
+    <rect x="36" y="158" width="538" height="205" rx="20" fill="white" stroke="#bdcdd9" stroke-width="2"/>
+    <text x="62" y="208" class="heading">Rust 内核与移植层</text>
+    <text x="62" y="258" class="small muted">星绽 · DragonOS · Tock · BlueOS</text>
+    <path d="M62 283H548" stroke="#d7e2ea" stroke-width="2"/>
+    <text x="62" y="333">内核原有逻辑 + 架构适配代码</text>
+    <rect x="598" y="158" width="366" height="205" rx="20" fill="white" stroke="#bdcdd9" stroke-width="2"/>
+    <text x="624" y="208" class="heading">机器配置</text>
+    <text x="624" y="258" class="muted">kmiri.toml</text>
+    <path d="M624 283H938" stroke="#d7e2ea" stroke-width="2"/>
+    <text x="624" y="333">CPU · 内存 · 设备</text>
+    <path class="wire" d="M86 364V449"/>
+    <text x="106" y="417" class="bold blue">rustc 编译为 MIR</text>
+    <path class="wire" d="M648 364V449"/>
+    <text x="668" y="417" class="bold teal">初始化机器</text>
+  </g>
+  <g id="interpreter">
+    <rect x="36" y="455" width="350" height="344" rx="20" fill="#e6efff" stroke="#86afe6" stroke-width="2"/>
+    <text x="211" y="510" text-anchor="middle" class="heading blue">Miri 解释器</text>
+    <path d="M60 535H362" stroke="#b4cff4" stroke-width="2"/>
+    <g text-anchor="middle">
+      <text x="211" y="590" class="bold">逐步执行 MIR</text>
+      <text x="211" y="645">内核调度器</text>
+      <text x="211" y="699">分配器与驱动</text>
+      <text x="211" y="753">中断处理函数</text>
+    </g>
+  </g>
+  <g id="machine">
+    <rect x="614" y="455" width="350" height="344" rx="20" fill="#ddf6ef" stroke="#62bca9" stroke-width="2"/>
+    <text x="789" y="510" text-anchor="middle" class="heading teal">KMiri 抽象机器</text>
+    <path d="M638 535H940" stroke="#9ed8c9" stroke-width="2"/>
+    <g text-anchor="middle">
+      <text x="789" y="590" class="bold">模拟机器行为</text>
+      <text x="789" y="645">多核与中断投递</text>
+      <text x="789" y="699">页表与物理内存</text>
+      <text x="789" y="753">VirtIO 与 DMA</text>
+    </g>
+  </g>
+  <g id="exchange" text-anchor="middle">
+    <text x="500" y="534" class="small bold">内核伪指令</text>
+    <text x="500" y="571" class="small">设备访问</text>
+    <path d="M397 596H602" class="wire"/>
+    <path d="M603 656H398" class="wire"/>
+    <text x="500" y="699" class="small bold">操作结果</text>
+    <text x="500" y="736" class="small">中断回调</text>
+  </g>
+  <path d="M211 800V851" class="wire"/>
+  <path d="M789 800V851" class="wire"/>
+  <g id="integration">
+    <rect x="36" y="857" width="928" height="201" rx="20" fill="#efeafb" stroke="#bba6e6" stroke-width="2"/>
+    <text x="500" y="909" text-anchor="middle" class="heading purple">解释器内部扩展与动态检查</text>
+    <path d="M68 932H932M500 950V1036" stroke="#cfbfeb" stroke-width="2"/>
+    <g text-anchor="middle">
+      <text x="268" y="979" class="bold">跟踪对象的分配与释放</text>
+      <text x="268" y="1026">检查越界、释放后访问</text>
+      <text x="732" y="979" class="bold">跟踪多核交错与同步</text>
+      <text x="732" y="1026">检查数据竞争</text>
+    </g>
+  </g>
+  <path d="M500 1059V1108" class="wire"/>
+  <g id="diagnostics">
+    <rect x="36" y="1114" width="928" height="110" rx="20" fill="#102c42"/>
+    <g class="icon" color="#63e0c8" transform="translate(70 1144)">
+      <circle cx="20" cy="20" r="19"/><path d="M34 34l16 16M11 20h18M20 11v18"/>
+    </g>
+    <text x="144" y="1181" class="heading light">诊断与调试</text>
+    <text x="923" y="1180" text-anchor="end" class="light">源码位置　·　调用栈　·　内存对象</text>
+  </g>
+</svg>
