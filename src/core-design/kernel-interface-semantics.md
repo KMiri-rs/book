@@ -13,6 +13,7 @@ r[ifs.errors]
 | `machine rule violation (frame)` | 违反了机器的规则：哪些内存能用、归谁、里面有没有内容。例如交出一个已经交出的页帧、归还没有交出的块、volatile 读写既没有内存也没有设备的地址 | 有 | 改内核；刚接入时先查记账的钩子有没有漏调 |
 | `machine rule violation (translation)` | 页帧归还以后，CPU 还经旧的翻译碰到了它 | 有 | 归还之前先冲刷 |
 | `machine rule violation (dma)` | 设备碰了内核没有交给它的内存，或者交出、收回本身不对（见[DMA](#r-ifs.dma)） | 有 | 改内核；刚接入时先查 `dma_map` 有没有漏调 |
+| `user program error` | [用户程序](#r-ifs.user.rust)自己错了：断言没过、恐慌、自己的 UB、碰了内核的内存、调了只给内核用的原语 | 说明不了。断言没过时，可能是内核返回了不对的结果 | 对照原生运行，看是程序写错还是内核答错 |
 | `abnormal termination` | 原语用错了 | 说明不了，错在移植层或机器描述 | 改移植层 |
 | `unsupported operation` | KMiri 没有模型的情况 | 说明不了 | 换一种走法，或者给 KMiri 加上这个功能 |
 
@@ -384,7 +385,7 @@ r[ifs.bulk]
 ## 用户程序 `user_step(ctx, pos, why)`
 r[ifs.user]
 
-KMiri 不解释用户程序的机器码。机器描述的 `[user]` 写明用户程序依次做哪些事（系统调用、读写内存、计算一段时间）；内核原生要返回用户态的地方，移植层改调 `user_step`，拿到用户程序下一件需要内核处理的事。进程、文件、地址空间都是内核自己的对象。
+KMiri 不解释用户程序的机器码。用户程序是一个 Rust 函数，由 KMiri 解释（见[用户程序怎么写](#r-ifs.user.rust)），或者是机器描述的 `[user]` 里依次写明的步骤（旧写法，见[机器描述](#r-ifs.config.user)）。两种写法内核看到的一样。内核原生要返回用户态的地方，移植层改调 `user_step`，拿到用户程序下一件需要内核处理的事。进程、文件、地址空间都是内核自己的对象。
 
 机器没有寄存器。内核和机器之间只传两样东西，每个用户线程各一份，由内核保存：
 
@@ -400,10 +401,34 @@ pub struct UserEntry { pub kind: usize, pub words: [usize; 7] }
 - `ctx`：能区分内核各个用户上下文的任意数。
 - 调用时总开关必须关着，开着报用法错；返回时也关着。用户态里中断总是开的，和总开关无关。
 
+### 用户程序怎么写
+r[ifs.user.rust]
+
+用户程序是和内核链接在一起的 Rust 函数。KMiri 给它一个自己的栈，从内核调 `user_step` 的地方开始解释它，直到它需要内核：发系统调用、缺页，或来了中断。这时它停在原地，`user_step` 返回；内核下一次让它继续，它就从停下的地方往下走。
+
+它用六条指令和机器打交道。这六条只给用户程序用，不算在 35 个原语里：内核调它们报 `unsupported operation`，反过来用户程序调内核的原语报 `user program error`。
+
+| 指令 | 做什么 |
+|---|---|
+| `u_call(nr, args, ret)` | 发一次系统调用，六个参数，四个返回值 |
+| `u_child(func, data, size)` | 说明下一次系统调用造出的子进程或线程从哪个函数开始。`data` 当场复制，子进程拿到的是父进程这一刻的值 |
+| `u_addr(func, at)` | 给函数一个用户态地址，交给内核当信号处理函数或程序入口。`at` 为 0 时由 KMiri 选地址；内核启动前指定的地址是程序的入口，程序运行中指定的是处理函数的地址；`usize::MAX` 表示内核最先启动的程序 |
+| `u_load(addr, dst, len, atomic)` | 读用户内存 |
+| `u_store(addr, src, len, atomic)` | 写用户内存 |
+| `u_cas(addr, old, new, len)` | 用户内存上的原子比较交换 |
+
+- **局部变量不是用户内存。** 内核只能拿到用户内存的地址，程序要先用 `mmap` 之类的系统调用申请，再用后三条指令读写。它们按用户态的权限查页表，不允许就停在这里，`user_step` 报缺页；没有页表的机器问内核。
+- **线程之间**靠 `atomic` 的读写和 `u_cas` 同步，内核替它们做的事也跟着有了先后。
+- **处理函数**在被打断的程序之上运行。它可以用系统调用返回（Linux 的 `rt_sigreturn`），也可以像函数一样直接返回（Tock 的回调）。
+- **定点注入**：`[[irq.inject]]` 和 `[[smp.switch]]` 的函数名可以是用户程序里的函数。
+- **栈**在机器描述里用 `[[memory_map]]` 留出的物理内存顶端，每个进程、线程、处理函数各 64 KiB；留得不够时报错会说明。
+
+写程序不用直接碰这六条指令：总仓的 [`user-programs/`][user-programs] 有封装好的库，程序本身全是安全 Rust，同一份源码也能编成可执行文件在原生内核上跑。细节见解释器 [`kmiri_user_flow.rs`][user-flow-rs] 开头。
+
 ### 用户态里来中断
 r[ifs.user.irq]
 
-内核返回用户态时已经有中断挂起，或者程序计算（`run`）时来了中断，`user_step` 就返回种类 2，`why` 里写明是哪一种。返回就等于这次投递：核间中断不再挂起，设备线进入处理中，定时器照旧一直挂着，直到内核重新设定。
+内核返回用户态时已经有中断挂起，或者程序运行时来了中断，`user_step` 就返回种类 2，`why` 里写明是哪一种。返回就等于这次投递：核间中断不再挂起，设备线进入处理中，定时器照旧一直挂着，直到内核重新设定。
 
 - 一次只取一个，次序和打断内核时相同。其余的继续挂着，等内核开中断，或下一次返回用户态。
 - 发核间中断的 CPU 先做的事、设备先做的事，都先于这次返回。
@@ -477,7 +502,7 @@ r[ifs.race]
 | 谁 | 算哪种访问 | 和谁会算竞争 |
 |---|---|---|
 | 设备（所有做 DMA 的设备合成一个主体，不是线程） | 普通（非原子）访问 | 内核未同步的普通读写 |
-| 用户程序（记在调 `user_step` 的那个上下文名下） | 「Rust 之外的访问」，相当于逐字节的宽松原子访问 | 内核未同步的普通读写；和原子访问、别的用户程序不算 |
+| 用户程序访问用户内存（步骤写法记在调 `user_step` 的那个上下文名下；Rust 写法进出用户态时和那个上下文前后相接） | 「Rust 之外的访问」，相当于逐字节的宽松原子访问 | 内核未同步的普通读写；和原子访问、别的用户程序不算 |
 | `fault` 非空的 `copy` | 同上 | 同上 |
 | `fault` 为空的 `copy` | 普通访问 | 照常 |
 | 两个原子原语 | 原子访问 | 照常 |
@@ -610,6 +635,8 @@ r[ifs.limits]
 - **页表**：内核的普通读写只看「有没有映射、映射到哪」，不看可写位；查可写位的是「[整块拷贝](#r-ifs.bulk)」一节带 `fault` 的原语和用户程序的访问。
 - **有地址转换的机器**：按字节查登记，比真机按页拦要严。「virtio-mmio 加地址转换」是抽象机器上的组合。
 - **线程指针**：`tls` 只由内核自己存取，KMiri 不用它。
+- **用户程序是改写的**：它按原来的 C 测试写成 Rust，不是原来的机器码；和原程序是否一致，靠在原生内核上比较两者的系统调用来确认。
+- **用户程序的停顿次数有上限**（约 1,700 万次系统调用、缺页和中断合计），超过时报 `unsupported operation`。
 - **调度是抽样**：多 CPU 的交错、中断到达的时机，一次运行只走一种；没报不等于没有。
 
 用户程序相关的结论依赖三个前提，任一个不成立要重看：`user_step` 不在持锁或关抢占的上下文里被调用；内核没有「靠进出用户态来同步」的合法写法；Rust 没有把「汇编或另一地址空间里的访问」规定成非原子访问。
@@ -674,6 +701,21 @@ unsafe extern "Rust" {
 }
 ```
 
+只给用户程序用的：
+
+```rust
+unsafe extern "Rust" {
+    fn kern_miri_u_call(nr: usize, args: *const usize, ret: *mut usize);
+    fn kern_miri_u_child(func: fn(*const u8), data: *const u8, size: usize);
+    fn kern_miri_u_addr(func: fn(*const u8), at: usize) -> usize;
+    fn kern_miri_u_load(addr: usize, dst: *mut u8, len: usize, atomic: bool);
+    fn kern_miri_u_store(addr: usize, src: *const u8, len: usize, atomic: bool);
+    fn kern_miri_u_cas(addr: usize, old: *mut u8, new: *const u8, len: usize);
+}
+```
+
 [kmiri]: https://github.com/KMiri-rs/KMiri/tree/313f646461c6d992e05143a452096a3745f275af
 [user-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/kmiri_user.rs
+[user-flow-rs]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/src/shims/kmiri_user_flow.rs
+[user-programs]: https://github.com/TongmingLAIC/KMiri-rs/tree/main/user-programs
 [qemu-ref]: https://github.com/KMiri-rs/KMiri/tree/313f646461c6d992e05143a452096a3745f275af/dev/qemu-reference
