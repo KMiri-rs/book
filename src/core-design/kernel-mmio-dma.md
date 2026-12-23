@@ -49,11 +49,11 @@ r[kernel-mmio-dma.sources]
 
 [设备总线与寄存器访问][bus]、[DMA 的登记、检查与访问][dma]、[volatile 访问入口][volatile]、[报错里注明设备][diagnostics]、[访问没交出的内存][not-handed]、[有地址转换时的同一种错误][translation]
 
-[bus]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/bus.rs
-[dma]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/mirch/dma.rs
-[volatile]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/intrinsics/mod.rs
-[diagnostics]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/diagnostics.rs
-[sync]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/pass/kmiri/dma-map-synchronized.rs
-[race]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/fail/kmiri/dma-map-race-read.rs
-[not-handed]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/fail/kmiri/dma-map-write-not-handed-over.rs
-[translation]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/tests/fail/kmiri/dma-translation-not-handed-over.rs
+[bus]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/bus.rs
+[dma]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/mirch/dma.rs
+[volatile]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/intrinsics/mod.rs
+[diagnostics]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/diagnostics.rs
+[sync]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/pass/kmiri/dma-map-synchronized.rs
+[race]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/fail/kmiri/dma-map-race-read.rs
+[not-handed]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/fail/kmiri/dma-map-write-not-handed-over.rs
+[translation]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/tests/fail/kmiri/dma-translation-not-handed-over.rs

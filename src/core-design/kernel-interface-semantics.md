@@ -2,7 +2,7 @@
 
 本章是[内核接口](kernel-interface.md)的细则：35 个原语各是什么意思、机器描述怎么写、报错怎么读、有哪些局限。写移植层时查这里；想先知道接口的总体样子和谁用了什么，看前一章。
 
-正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [5bbf41b][kmiri] 的代码核对，四个内核的版本见前一章。
+正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [dc4508f][kmiri] 的代码核对，四个内核的版本见前一章。
 
 ## 报错
 r[ifs.errors]
@@ -631,6 +631,6 @@ unsafe extern "Rust" {
 }
 ```
 
-[kmiri]: https://github.com/KMiri-rs/KMiri/tree/7be66f0510aa5778075501e3f57cb0da9998e739
-[user-rs]: https://github.com/KMiri-rs/KMiri/blob/7be66f0510aa5778075501e3f57cb0da9998e739/src/shims/kmiri_user.rs
-[qemu-ref]: https://github.com/KMiri-rs/KMiri/tree/7be66f0510aa5778075501e3f57cb0da9998e739/dev/qemu-reference
+[kmiri]: https://github.com/KMiri-rs/KMiri/tree/dc4508ff770634b15c8954d288aa52195927c827
+[user-rs]: https://github.com/KMiri-rs/KMiri/blob/dc4508ff770634b15c8954d288aa52195927c827/src/shims/kmiri_user.rs
+[qemu-ref]: https://github.com/KMiri-rs/KMiri/tree/dc4508ff770634b15c8954d288aa52195927c827/dev/qemu-reference
