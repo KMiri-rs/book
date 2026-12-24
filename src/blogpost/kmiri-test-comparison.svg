@@ -1,79 +1,66 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="552" viewBox="0 0 860 552" role="img" aria-labelledby="title description">
-  <title id="title">精简前后，内核收到的请求是否一致？</title>
-  <desc id="description">在虚拟机中分别运行原测试和精简程序。两套内核各有六项和四十一项测试，合计四十七项的系统调用与返回结果一致。之后在解释器中检查内核行为。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="852" viewBox="0 0 860 852" role="img" aria-labelledby="title description" lang="zh-CN">
+  <title id="title">文件数据同步后，读写位置会变吗？</title>
+  <desc id="description">原 C++ 测试通过库函数设置位置、同步文件数据并查询位置。Rust 版通过 kmiri_user 直接发出相同的三次系统调用，检查返回值依次为 3、0、3。两套内核分别对照 6 项和 41 项测试，系统调用及返回结果均一致。</desc>
   <style>
-    text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-size:22px;text-anchor:middle;fill:#183953}
-    .label{font-size:25px;font-weight:700}
-    .small{font-size:20px;fill:#425c72}
-    .teal{fill:#04655e}
-    .white{fill:white}
+    text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-size:21px;fill:#183953}
+    .title{font-size:30px;font-weight:700}
+    .head{font-size:24px;font-weight:700}
+    .note{font-size:19px;fill:#425c72}
+    .code{font-family:"DejaVu Sans Mono",Consolas,monospace;font-size:21px;white-space:pre}
+    .func{fill:#005f9a;font-weight:700}
+    .num{fill:#a13f12;font-weight:700}
+    .badge{fill:#fff;font-weight:700;text-anchor:middle;font-size:18px}
+    .green{fill:#04655e}
   </style>
-  <rect width="860" height="552" fill="#f2f6f9" rx="15"/>
-  <rect x="24" y="24" width="393" height="125" rx="12" fill="#fff" stroke="#a6bbcb" stroke-width="2"/>
-  <text x="220" y="63" class="label">原有的应用测试</text>
-  <text x="220" y="101">运行原程序，记录它向内核</text>
-  <text x="220" y="130">发出的请求和收到的答复</text>
-  <rect x="443" y="24" width="393" height="125" rx="12" fill="#dcf3ee" stroke="#08796f" stroke-width="2"/>
-  <text x="639" y="63" class="label teal">精简后的测试程序</text>
-  <text x="639" y="101">保留系统调用、关键数据</text>
-  <text x="639" y="130">和检查结果所需的逻辑</text>
-  <path d="M220 149V190M211 181L220 190 229 181M639 149V190M630 181L639 190 648 181" stroke="#496980" fill="none" stroke-width="3"/>
-  <rect x="24" y="194" width="812" height="62" rx="10" fill="#183953"/>
-  <text x="430" y="234" class="white">在虚拟机中运行同一内核，逐项比对两版程序的系统调用与返回结果</text>
-  <rect x="24" y="274" width="812" height="193" rx="12" fill="#fff"/>
-  <text x="149" y="335" class="label">第一套内核</text>
-  <text x="149" y="403" class="label">第二套内核</text>
-  <g fill="#08796f">
-    <rect x="247" y="315" width="7" height="24" rx="2"/>
-    <rect x="257" y="315" width="7" height="24" rx="2"/>
-    <rect x="267" y="315" width="7" height="24" rx="2"/>
-    <rect x="277" y="315" width="7" height="24" rx="2"/>
-    <rect x="287" y="315" width="7" height="24" rx="2"/>
-    <rect x="297" y="315" width="7" height="24" rx="2"/>
-    <rect x="247" y="381" width="7" height="24" rx="2"/>
-    <rect x="257" y="381" width="7" height="24" rx="2"/>
-    <rect x="267" y="381" width="7" height="24" rx="2"/>
-    <rect x="277" y="381" width="7" height="24" rx="2"/>
-    <rect x="287" y="381" width="7" height="24" rx="2"/>
-    <rect x="297" y="381" width="7" height="24" rx="2"/>
-    <rect x="307" y="381" width="7" height="24" rx="2"/>
-    <rect x="317" y="381" width="7" height="24" rx="2"/>
-    <rect x="327" y="381" width="7" height="24" rx="2"/>
-    <rect x="337" y="381" width="7" height="24" rx="2"/>
-    <rect x="347" y="381" width="7" height="24" rx="2"/>
-    <rect x="357" y="381" width="7" height="24" rx="2"/>
-    <rect x="367" y="381" width="7" height="24" rx="2"/>
-    <rect x="377" y="381" width="7" height="24" rx="2"/>
-    <rect x="387" y="381" width="7" height="24" rx="2"/>
-    <rect x="397" y="381" width="7" height="24" rx="2"/>
-    <rect x="407" y="381" width="7" height="24" rx="2"/>
-    <rect x="417" y="381" width="7" height="24" rx="2"/>
-    <rect x="427" y="381" width="7" height="24" rx="2"/>
-    <rect x="437" y="381" width="7" height="24" rx="2"/>
-    <rect x="447" y="381" width="7" height="24" rx="2"/>
-    <rect x="457" y="381" width="7" height="24" rx="2"/>
-    <rect x="467" y="381" width="7" height="24" rx="2"/>
-    <rect x="477" y="381" width="7" height="24" rx="2"/>
-    <rect x="487" y="381" width="7" height="24" rx="2"/>
-    <rect x="497" y="381" width="7" height="24" rx="2"/>
-    <rect x="507" y="381" width="7" height="24" rx="2"/>
-    <rect x="517" y="381" width="7" height="24" rx="2"/>
-    <rect x="527" y="381" width="7" height="24" rx="2"/>
-    <rect x="537" y="381" width="7" height="24" rx="2"/>
-    <rect x="547" y="381" width="7" height="24" rx="2"/>
-    <rect x="557" y="381" width="7" height="24" rx="2"/>
-    <rect x="567" y="381" width="7" height="24" rx="2"/>
-    <rect x="577" y="381" width="7" height="24" rx="2"/>
-    <rect x="587" y="381" width="7" height="24" rx="2"/>
-    <rect x="597" y="381" width="7" height="24" rx="2"/>
-    <rect x="607" y="381" width="7" height="24" rx="2"/>
-    <rect x="617" y="381" width="7" height="24" rx="2"/>
-    <rect x="627" y="381" width="7" height="24" rx="2"/>
-    <rect x="637" y="381" width="7" height="24" rx="2"/>
-    <rect x="647" y="381" width="7" height="24" rx="2"/>
+  <rect width="860" height="852" rx="16" fill="#f2f6f9"/>
+  <text x="32" y="52" class="title">同步文件数据后，读写位置会变吗？</text>
+  <g fill="#04655e">
+    <circle cx="48" cy="99" r="16"/><circle cx="330" cy="99" r="16"/><circle cx="568" cy="99" r="16"/>
   </g>
-  <text x="738" y="334" class="label teal">6 / 6</text>
-  <text x="738" y="402" class="label teal">41 / 41</text>
-  <text x="430" y="448" class="small">每个色块代表一项结果一致的测试，右侧为一致项数与对照总数</text>
-  <text x="430" y="521" class="label teal">共 47 项对照，系统调用及返回结果均一致</text>
+  <g class="badge">
+    <text x="48" y="105" class="badge">1</text>
+    <text x="330" y="105" class="badge">2</text>
+    <text x="568" y="105" class="badge">3</text>
+  </g>
+  <text x="76" y="106">把读写位置设为 3</text>
+  <text x="358" y="106">同步文件数据</text>
+  <text x="596" y="106">确认位置仍为 3</text>
+  <path d="M258 99h34m-8-7 8 7-8 7M492 99h34m-8-7 8 7-8 7" fill="none" stroke="#62788d" stroke-width="2.5"/>
+
+  <rect x="24" y="142" width="812" height="253" rx="12" fill="#fff" stroke="#b0c6d4"/>
+  <text x="48" y="182" class="head">原用户态测试 · C++</text>
+  <text x="808" y="181" text-anchor="end" class="note">通过库函数调用内核，另查错误码</text>
+  <path d="M48 201H812" stroke="#d5e2ea"/>
+  <g fill="#04655e">
+    <circle cx="60" cy="233" r="14"/><circle cx="60" cy="296" r="14"/><circle cx="60" cy="358" r="14"/>
+  </g>
+  <text x="60" y="239" class="badge">1</text>
+  <text x="60" y="302" class="badge">2</text>
+  <text x="60" y="364" class="badge">3</text>
+  <text x="92" y="240" class="code">ASSERT_EQ(<tspan class="num">3</tspan>, <tspan class="func">lseek</tspan>(file.fd(), 3, SEEK_SET));</text>
+  <text x="92" y="271" class="code">errno = 0;</text>
+  <text x="92" y="303" class="code">EXPECT_EQ(<tspan class="num">0</tspan>, <tspan class="func">RawFdatasync</tspan>(file.fd()));</text>
+  <text x="92" y="334" class="code">EXPECT_EQ(0, errno);</text>
+  <text x="92" y="365" class="code">EXPECT_EQ(<tspan class="num">3</tspan>, <tspan class="func">lseek</tspan>(file.fd(), 0, SEEK_CUR));</text>
+
+  <rect x="24" y="411" width="812" height="210" rx="12" fill="#fff" stroke="#469b91" stroke-width="2"/>
+  <text x="48" y="453" class="head green">精简程序 · Rust / kmiri_user</text>
+  <text x="808" y="452" text-anchor="end" class="note">直接检查系统调用的返回值</text>
+  <path d="M48 473H812" stroke="#c4dedb"/>
+  <g fill="#04655e">
+    <circle cx="60" cy="506" r="14"/><circle cx="60" cy="546" r="14"/><circle cx="60" cy="586" r="14"/>
+  </g>
+  <text x="60" y="512" class="badge">1</text>
+  <text x="60" y="552" class="badge">2</text>
+  <text x="60" y="592" class="badge">3</text>
+  <text x="92" y="513" class="code">assert_eq!(syscall(<tspan class="func">LSEEK</tspan>, &amp;[file.fd(), 3, SEEK_SET]), <tspan class="num">3</tspan>);</text>
+  <text x="92" y="553" class="code">assert_eq!(syscall(<tspan class="func">FDATASYNC</tspan>, &amp;[file.fd()]), <tspan class="num">0</tspan>);</text>
+  <text x="92" y="593" class="code">assert_eq!(syscall(<tspan class="func">LSEEK</tspan>, &amp;[file.fd(), 0, SEEK_CUR]), <tspan class="num">3</tspan>);</text>
+
+  <text x="32" y="661" class="note">两段均节选自同一测试，省略了创建临时文件、写入数据等准备步骤。</text>
+  <rect x="24" y="688" width="812" height="140" rx="12" fill="#183953"/>
+  <text x="48" y="732" class="head" style="fill:white">全部测试对照结果</text>
+  <text x="812" y="732" class="head" text-anchor="end" style="fill:#97e7d5">第一套内核 6 / 6　　第二套内核 41 / 41</text>
+  <path d="M48 749H812" stroke="#567285"/>
+  <text x="48" y="794" style="fill:white">在虚拟机中逐项比对，47 项测试精简前后的系统调用及返回结果均一致。</text>
 </svg>

@@ -49,13 +49,13 @@ r[announcement.abstract.machine]
 ## 大模型精简了测试，怎么知道还在测同一件事？
 r[announcement.results]
 
-应用向内核请求打开文件、读写数据，这类请求叫作系统调用。大模型可以把应用测试精简成系统调用序列，省去格式化输出等无关逻辑，保留调用参数、关键数据和结果检查。
+应用通过系统调用请求内核读写文件。大模型可以把测试精简成系统调用序列，保留参数、数据和结果检查。
 
-团队在虚拟机中对照运行了[两套内核的 47 项测试][comparison]。如图 3 所示，精简前后的系统调用及其返回结果均一致。
+图 3 对比了 [C++ 原测试][sync-cpp]和[用测试库 kmiri_user 改写的 Rust 程序][sync-rust]。两版都检查同步文件数据后读写位置是否仍为 3。团队对照的 [47 项测试][comparison]在精简前后发出的系统调用及返回结果均一致。
 
-![两套内核的六项和四十一项测试在精简前后分别逐项对照，系统调用与返回结果均一致](./kmiri-test-comparison.svg)
+![两版代码都把文件读写位置设为 3，同步数据，再确认位置仍为 3。精简版直接检查三次系统调用的返回值。](./kmiri-test-comparison.svg)
 
-图 3　原测试与精简程序的系统调用对照
+图 3　文件同步测试的代码对照
 
 ## 怎样区分误报和暂时没能复现的问题？
 r[announcement.feedback]
@@ -84,4 +84,6 @@ r[announcement.links]
 代码仓库：【[通明湖中心 KMiri 项目](https://github.com/TongmingLAIC/KMiri-rs)】
 
 [miri]: https://doi.org/10.1145/3776690
+[sync-cpp]: https://github.com/KMiri-rs/DragonOS/blob/ebc7848074bb9fc16f7d73786361fc00c97be5e8/user/apps/tests/dunitest/suites/normal/fdatasync.cc#L87-L97
+[sync-rust]: https://github.com/TongmingLAIC/KMiri-rs/blob/06b8b2f0647f635fa5105b1406594a05e06dfb01/user-programs/dragonos/fdatasync.rs#L115-L129
 [comparison]: https://github.com/TongmingLAIC/KMiri-rs/pull/488
