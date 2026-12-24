@@ -5,9 +5,9 @@
 ## 测试通过了，内核就没有出错吗？
 r[announcement.problem]
 
-一段内核代码释放了一块内存，随后又通过旧指针读了一次。只要内容还没被覆盖，读出的值就可能和预期完全一样，测试也会通过。
+内核释放一块内存后，又通过旧指针读了一次。只要内容还没被覆盖，读出的值就可能符合预期，测试也会通过。
 
-在 Rust 编程语言中，访问已释放的内存属于**未定义行为**。从这一步起，语言就不再保证程序会怎样运行。内核掌管整个系统的内存和访问权限。今天读到的可能还是旧值，下一次同一地址上存放的却可能是另一个进程的私有数据。
+在 Rust 语言中，这属于**未定义行为**。从这一步起，语言不再保证程序会怎样运行。内核掌管整个系统的内存，同一地址下次存放的可能是另一个进程的私有数据。
 
 **错误发生了，却很难看见。** 在全系统模拟器 QEMU 上，即使观察到崩溃，开发者往往也要结合日志倒推，才能找到最初出错的那次访问。
 
@@ -18,7 +18,7 @@ r[announcement.design]
 
 Rust 官方维护的动态检测工具 Miri 逐步执行编译器生成的中级中间表示（MIR），按语言和编译器专家总结的规则检查每一步。即使读出的值正确，它也能指出违规访问。详见程序设计语言原理会议（POPL 2026）论文[《Miri: Practical Undefined Behavior Detection for Rust》][miri]。
 
-如图 1 所示，KMiri 把这种检查能力带到内核。它既能运行内核原有的测试，也能运行大模型构造的用例，把诊断结果反馈给开发者和大模型。
+如图 1 所示，KMiri 运行内核原有测试和大模型构造的用例，把诊断结果反馈给开发者和大模型。
 
 ![内核原有测试和大模型构造的测试都能进入解释器，内核通过伪架构调用模拟机器，检查器把诊断反馈给开发者和大模型](./kmiri-port-design.svg)
 
@@ -27,7 +27,7 @@ Rust 官方维护的动态检测工具 Miri 逐步执行编译器生成的中级
 ## KMiri 如何扩展 Miri 的抽象机器
 r[announcement.abstract.machine]
 
-**抽象机器**规定程序运行时要记录哪些状态，每一步操作怎样改变这些状态。比如，释放内存时，Miri 记下哪个对象已经失效。下次读取时，它就能根据指针的来源判断访问是否合法。
+**抽象机器**规定程序运行时要记录哪些状态，每一步操作怎样改变这些状态。比如，释放内存时，Miri 会记下哪个对象已经失效。
 
 普通应用依赖操作系统管理内存、切换任务。内核却要自己完成这些工作，还会用汇编指令切换页表。Miri 无法直接执行这些指令。KMiri 在 MIR 层扩展抽象机器，定义这些操作如何改变机器状态。
 
@@ -44,27 +44,29 @@ r[announcement.abstract.machine]
 
 图 2　KMiri 内核抽象机器。白色表示沿用 Miri 的组件，蓝色表示修改，黄色表示新增。
 
-回到开头那次读取。KMiri 把内核的分配和回收记录交给 Miri 原有的检查机制。即使同一地址已分给新对象，检查器仍能识别出旧指针来自已释放的对象。
+有了内核的分配和回收记录，即使地址已被复用，Miri 也能识别出开头的旧指针来自已释放的对象。
 
-## 大模型精简了测试，怎么知道还在测同一件事？
+## 为什么把用户态测试转写成系统调用序列？
 r[announcement.results]
 
-应用通过系统调用请求内核读写文件。大模型精简测试时，得保留决定测试成败的检查。
+应用通过系统调用请求内核读写文件、创建进程。验证内核时，关键是应用按什么顺序发出请求、传了哪些参数、怎样使用返回值。
 
-如图 3 所示，[C++ 原测试][sync-cpp]和[用 kmiri_user 改写的 Rust 测试][sync-rust]都要在同步成功后再查一次读写位置，确认它没有改变。
+- **降低编写成本。** 大模型能以较低成本快速生成测试，也能批量转写已有用例，省去与内核交互无关的逻辑。
+- **统一表达。** 星绽的[内存映射测试][aster-test]用 C 编写，BlueOS 的库测试既有 [C][blue-c] 也有 [C++][blue-cpp]。KMiri 统一用 Rust 库 `kmiri_user` 表达调用序列。Tock 的[指示灯示例][tock-blink]就从 C 转写成了 Rust。
+- **让差异产生新用例。** 图 3 中，[C++ 原测试][sync-cpp]和 [Rust 改写版][sync-rust]都检查同步后读写位置是否不变。若改成连续同步两次再检查，就多了一项测试。
 
 ![两版代码都把文件读写位置设为 3，同步数据，再确认位置仍为 3。精简版直接检查三次系统调用的返回值。](./kmiri-test-comparison.svg)
 
 图 3　文件同步前后的读写位置检查
 
-团队逐项核对了[两套内核的 47 项测试][comparison]，精简前后的系统调用和返回结果均一致。
+团队逐项核对了[两套内核的 47 项测试][comparison]，转写前后的系统调用和返回结果均一致。
 
 ## 怎样区分误报和暂时没能复现的问题？
 r[announcement.feedback]
 
-大模型根据疑点构造测试，KMiri 给出执行记录。若检测到违规访问，模型可以去掉推测的触发条件，再跑一次作对照。若没有报错，先看测试是否走到了可疑位置，再核对模型是否漏看了保护措施。
+KMiri 报错后，大模型可以去掉推测的触发条件，重跑一次作对照。若没有报错，先看测试是否走到可疑位置，再核对模型是否漏看了保护措施。
 
-在团队 2026 年 11 月 28 日的审计汇总中，90 条关于未定义行为的 AI 报告按根因合并为 55 项。其中 9 项被判为误报。对这 9 项，KMiri 都执行到了模型指出的位置且未报错，开发者也能从代码中解释为什么该操作没有违反规则。另有 32 项超出当时的检查范围或缺少相应模型，列为无法判定。**一次没有复现，不足以认定是误报。**
+2026 年 11 月 28 日，团队将 90 条 AI 报告按根因合并为 55 项。其中 9 项判为误报，KMiri 均执行到可疑位置且未报错，开发者也能从代码中解释操作为何合法。另有 32 项超出当时的检查范围或缺少相应模型，无法判定。**一次没有复现，不足以认定是误报。**
 
 ## 从安全审计到补丁复查
 r[announcement.application]
@@ -86,6 +88,10 @@ r[announcement.links]
 代码仓库：【[通明湖中心 KMiri 项目](https://github.com/TongmingLAIC/KMiri-rs)】
 
 [miri]: https://doi.org/10.1145/3776690
+[aster-test]: https://github.com/KMiri-rs/asterinas/blob/41290f5bc5a58c4e9f8dbba5ba37137c3b58c978/test/initramfs/src/regression/memory/mmap/mmap_and_fork.c
+[blue-c]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/libs/librs/tests/linux_emulation_test/mqueue.c
+[blue-cpp]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/libs/librs/tests/newlib_c_cc/cpp_threads.cc
+[tock-blink]: https://github.com/TongmingLAIC/KMiri-rs/blob/06b8b2f0647f635fa5105b1406594a05e06dfb01/user-programs/tock/blink.rs#L1-L8
 [sync-cpp]: https://github.com/KMiri-rs/DragonOS/blob/ebc7848074bb9fc16f7d73786361fc00c97be5e8/user/apps/tests/dunitest/suites/normal/fdatasync.cc#L87-L97
 [sync-rust]: https://github.com/TongmingLAIC/KMiri-rs/blob/06b8b2f0647f635fa5105b1406594a05e06dfb01/user-programs/dragonos/fdatasync.rs#L115-L129
 [comparison]: https://github.com/TongmingLAIC/KMiri-rs/pull/488
