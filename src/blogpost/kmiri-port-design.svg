@@ -1,46 +1,56 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="860" height="606" viewBox="0 0 860 606" role="img" aria-labelledby="title description">
-  <title id="title">同一套内核代码，两种运行环境</title>
-  <desc id="description">上层沿用内核原有测试和通用代码。真机运行选择处理器架构模块，解释执行选择新增的伪架构模块，用解释器原语操作模拟机器。检查器在执行中核对内存和并发规则。</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="800" viewBox="0 0 860 800" role="img" aria-labelledby="title description" lang="zh-CN">
+  <title id="title">内核动态检查与大模型辅助验证架构</title>
+  <desc id="description">内核已有测试和大模型构造的用例都可以驱动内核。解释器执行编译后的代码，通过伪架构提供页表、中断、设备和多核模型，沿用语言规则检查。开发者与大模型根据执行记录和诊断修正假设，构造对照测试。</desc>
   <style>
-    text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-size:22px;fill:#233b51;text-anchor:middle}
-    .label{font-weight:700;font-size:25px}
-    .dark{fill:white}
-    .teal{fill:#04655e}
-    .route{fill:none;stroke:#62788d;stroke-width:3;marker-end:url(#end)}
-    .active{stroke:#08796f;marker-end:url(#green)}
+    text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-size:21px;fill:#183953;text-anchor:middle}
+    .head{font-size:24px;font-weight:700}
+    .white{fill:white}
+    .green{fill:#02665f}
+    .edge{stroke:#496980;stroke-width:2.8;fill:none;marker-end:url(#arrow)}
+    .loop{stroke:#08796f;stroke-width:3;fill:none;marker-end:url(#back)}
+    .box{fill:white;stroke:#a6bbcb;stroke-width:1.5}
+    .model{fill:#dbf2ee;stroke:#329389;stroke-width:1.5}
   </style>
   <defs>
-    <marker id="end" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
-      <path d="M0 0 10 5 0 10Z" fill="#62788d"/>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+      <path d="M0 0 10 5 0 10Z" fill="#496980"/>
     </marker>
-    <marker id="green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
+    <marker id="back" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
       <path d="M0 0 10 5 0 10Z" fill="#08796f"/>
     </marker>
   </defs>
-  <rect width="860" height="606" fill="#f2f6f9" rx="15"/>
-  <rect x="24" y="22" width="812" height="100" rx="12" fill="#183953"/>
-  <text x="430" y="62" class="label dark">沿用内核测试与通用代码</text>
-  <text x="430" y="99" class="dark">任务调度　·　内存分配　·　文件系统　·　设备驱动</text>
-  <path class="route" d="M214 122V205"/>
-  <path class="route active" d="M639 122V205"/>
-  <text x="130" y="171">真机运行</text>
-  <text x="555" y="171" class="teal">解释执行</text>
-  <rect x="24" y="208" width="380" height="96" rx="12" fill="#fff" stroke="#a6bbcb" stroke-width="2"/>
-  <text x="214" y="247" class="label">原有的处理器架构模块</text>
-  <text x="214" y="282">按目标处理器选择</text>
-  <rect x="442" y="208" width="394" height="96" rx="12" fill="#dcf3ee" stroke="#08796f" stroke-width="2"/>
-  <text x="639" y="247" class="label teal">新增的伪架构模块</text>
-  <text x="639" y="282">实现相同的内核架构接口</text>
-  <path class="route" d="M214 304V378"/>
-  <path class="route active" d="M639 304V378"/>
-  <text x="130" y="349">硬件指令</text>
-  <text x="542" y="349" class="teal">解释器原语</text>
-  <rect x="24" y="381" width="380" height="110" rx="12" fill="#fff" stroke="#a6bbcb" stroke-width="2"/>
-  <text x="214" y="426" class="label">真实硬件</text>
-  <text x="214" y="464">处理器、内存与外设</text>
-  <rect x="442" y="381" width="394" height="110" rx="12" fill="#dcf3ee" stroke="#08796f" stroke-width="2"/>
-  <text x="639" y="426" class="label teal">模拟机器</text>
-  <text x="639" y="464">页表、中断、多核与外设模型</text>
-  <rect x="24" y="517" width="812" height="66" rx="12" fill="#04655e"/>
-  <text x="430" y="559" class="dark">解释执行时，检查器同步核对内存访问、对象存续时间和线程间的读写顺序</text>
+  <rect width="860" height="800" fill="#f4f8fb" rx="16"/>
+  <rect x="24" y="24" width="353" height="100" rx="12" class="box"/>
+  <text x="200" y="65" class="head">内核原有测试</text>
+  <text x="200" y="100">单元测试、回归测试</text>
+  <rect x="401" y="24" width="353" height="100" rx="12" class="model"/>
+  <text x="577" y="65" class="head green">大模型构造的测试</text>
+  <text x="577" y="100">触发用例、系统调用序列</text>
+  <path class="edge" d="M200 124V161"/>
+  <path class="edge" d="M577 124V161"/>
+  <rect x="24" y="164" width="730" height="113" rx="12" fill="#183953"/>
+  <text x="389" y="207" class="head white">被测内核</text>
+  <text x="389" y="249" class="white">系统调用处理　·　任务调度　·　内存分配　·　设备驱动</text>
+  <path class="edge" d="M389 277V339"/>
+  <text x="389" y="315" style="text-anchor:start" dx="20">编译为中级中间表示</text>
+  <rect x="24" y="342" width="730" height="288" rx="14" fill="#e4edf4" stroke="#adc2d1"/>
+  <text x="389" y="383" class="head">内核解释执行环境</text>
+  <rect x="44" y="405" width="340" height="66" rx="9" class="model"/>
+  <text x="214" y="446" class="green">伪架构模块调用解释器原语</text>
+  <path class="edge" d="M214 471V502"/>
+  <rect x="44" y="505" width="340" height="103" rx="9" class="model"/>
+  <text x="214" y="546" class="head green">模拟机器</text>
+  <text x="214" y="582">页表、中断、外设、多核</text>
+  <path class="edge" d="M384 556H434"/>
+  <rect x="437" y="405" width="297" height="203" rx="9" class="box"/>
+  <text x="585" y="448" class="head">沿用语言规则检查</text>
+  <text x="585" y="493">指针指向哪个对象？</text>
+  <text x="585" y="537">内存是否已释放？</text>
+  <text x="585" y="581">读写是否正确同步？</text>
+  <path class="edge" d="M389 630V667"/>
+  <rect x="24" y="670" width="730" height="105" rx="12" fill="#04655e"/>
+  <text x="389" y="712" class="head white">执行记录与错误报告</text>
+  <text x="389" y="750" class="white">开发者核对代码位置与操作顺序，大模型据此调整测试</text>
+  <path class="loop" d="M754 722H816V74H757"/>
+  <text transform="translate(801 398) rotate(-90)" class="green">修正假设，构造对照用例</text>
 </svg>
