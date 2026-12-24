@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="860" height="552" viewBox="0 0 860 552" role="img" aria-labelledby="title description">
+  <title id="title">精简前后，内核收到的请求是否一致？</title>
+  <desc id="description">在虚拟机中分别运行原测试和精简程序。两套内核各有六项和四十一项测试，合计四十七项的系统调用与返回结果一致。之后在解释器中检查内核行为。</desc>
+  <style>
+    text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-size:22px;text-anchor:middle;fill:#183953}
+    .label{font-size:25px;font-weight:700}
+    .small{font-size:20px;fill:#425c72}
+    .teal{fill:#04655e}
+    .white{fill:white}
+  </style>
+  <rect width="860" height="552" fill="#f2f6f9" rx="15"/>
+  <rect x="24" y="24" width="393" height="125" rx="12" fill="#fff" stroke="#a6bbcb" stroke-width="2"/>
+  <text x="220" y="63" class="label">原有的应用测试</text>
+  <text x="220" y="101">运行原程序，记录它向内核</text>
+  <text x="220" y="130">发出的请求和收到的答复</text>
+  <rect x="443" y="24" width="393" height="125" rx="12" fill="#dcf3ee" stroke="#08796f" stroke-width="2"/>
+  <text x="639" y="63" class="label teal">精简后的测试程序</text>
+  <text x="639" y="101">保留系统调用、关键数据</text>
+  <text x="639" y="130">和检查结果所需的逻辑</text>
+  <path d="M220 149V190M211 181L220 190 229 181M639 149V190M630 181L639 190 648 181" stroke="#496980" fill="none" stroke-width="3"/>
+  <rect x="24" y="194" width="812" height="62" rx="10" fill="#183953"/>
+  <text x="430" y="234" class="white">在虚拟机中运行同一内核，逐项比对两版程序的系统调用与返回结果</text>
+  <rect x="24" y="274" width="812" height="193" rx="12" fill="#fff"/>
+  <text x="149" y="335" class="label">第一套内核</text>
+  <text x="149" y="403" class="label">第二套内核</text>
+  <g fill="#08796f">
+    <rect x="247" y="315" width="7" height="24" rx="2"/>
+    <rect x="257" y="315" width="7" height="24" rx="2"/>
+    <rect x="267" y="315" width="7" height="24" rx="2"/>
+    <rect x="277" y="315" width="7" height="24" rx="2"/>
+    <rect x="287" y="315" width="7" height="24" rx="2"/>
+    <rect x="297" y="315" width="7" height="24" rx="2"/>
+    <rect x="247" y="381" width="7" height="24" rx="2"/>
+    <rect x="257" y="381" width="7" height="24" rx="2"/>
+    <rect x="267" y="381" width="7" height="24" rx="2"/>
+    <rect x="277" y="381" width="7" height="24" rx="2"/>
+    <rect x="287" y="381" width="7" height="24" rx="2"/>
+    <rect x="297" y="381" width="7" height="24" rx="2"/>
+    <rect x="307" y="381" width="7" height="24" rx="2"/>
+    <rect x="317" y="381" width="7" height="24" rx="2"/>
+    <rect x="327" y="381" width="7" height="24" rx="2"/>
+    <rect x="337" y="381" width="7" height="24" rx="2"/>
+    <rect x="347" y="381" width="7" height="24" rx="2"/>
+    <rect x="357" y="381" width="7" height="24" rx="2"/>
+    <rect x="367" y="381" width="7" height="24" rx="2"/>
+    <rect x="377" y="381" width="7" height="24" rx="2"/>
+    <rect x="387" y="381" width="7" height="24" rx="2"/>
+    <rect x="397" y="381" width="7" height="24" rx="2"/>
+    <rect x="407" y="381" width="7" height="24" rx="2"/>
+    <rect x="417" y="381" width="7" height="24" rx="2"/>
+    <rect x="427" y="381" width="7" height="24" rx="2"/>
+    <rect x="437" y="381" width="7" height="24" rx="2"/>
+    <rect x="447" y="381" width="7" height="24" rx="2"/>
+    <rect x="457" y="381" width="7" height="24" rx="2"/>
+    <rect x="467" y="381" width="7" height="24" rx="2"/>
+    <rect x="477" y="381" width="7" height="24" rx="2"/>
+    <rect x="487" y="381" width="7" height="24" rx="2"/>
+    <rect x="497" y="381" width="7" height="24" rx="2"/>
+    <rect x="507" y="381" width="7" height="24" rx="2"/>
+    <rect x="517" y="381" width="7" height="24" rx="2"/>
+    <rect x="527" y="381" width="7" height="24" rx="2"/>
+    <rect x="537" y="381" width="7" height="24" rx="2"/>
+    <rect x="547" y="381" width="7" height="24" rx="2"/>
+    <rect x="557" y="381" width="7" height="24" rx="2"/>
+    <rect x="567" y="381" width="7" height="24" rx="2"/>
+    <rect x="577" y="381" width="7" height="24" rx="2"/>
+    <rect x="587" y="381" width="7" height="24" rx="2"/>
+    <rect x="597" y="381" width="7" height="24" rx="2"/>
+    <rect x="607" y="381" width="7" height="24" rx="2"/>
+    <rect x="617" y="381" width="7" height="24" rx="2"/>
+    <rect x="627" y="381" width="7" height="24" rx="2"/>
+    <rect x="637" y="381" width="7" height="24" rx="2"/>
+    <rect x="647" y="381" width="7" height="24" rx="2"/>
+  </g>
+  <text x="738" y="334" class="label teal">6 / 6</text>
+  <text x="738" y="402" class="label teal">41 / 41</text>
+  <text x="430" y="448" class="small">每个色块代表一项结果一致的测试，右侧为一致项数与对照总数</text>
+  <text x="430" y="521" class="label teal">共 47 项对照，系统调用及返回结果均一致</text>
+</svg>
