@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="408" viewBox="0 0 900 408" role="img" lang="zh-CN" aria-labelledby="title desc">
+  <title id="title">同一段代码，中断时机不同</title>
+  <desc id="desc">上方先处理中断再取指针，读取的是新对象。下方先取指针，随后中断处理函数更换对象并释放旧对象，返回时使用的仍是旧指针。</desc>
+  <style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;text-anchor:middle}</style>
+  <rect x="0" y="0" width="900" height="408" rx="16" fill="#f5f8fb"/>
+  <text x="450" y="42" font-size="26" font-weight="700" fill="#163852">中断处理函数会替换对象，并释放原来的对象</text>
+  <rect x="18" y="64" width="864" height="152" rx="10" fill="#fff"/>
+  <text x="198" y="102" font-size="23" font-weight="700" fill="#163852">中断发生在取指针之前</text>
+  <rect x="37" y="129" width="172" height="60" rx="8" fill="#dcebf9"/>
+  <text x="123" y="167.05" font-size="23" font-weight="600" fill="#235c93">处理中断</text>
+  <path d="M215 159H241m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="248" y="129" width="172" height="60" rx="8" fill="#e6edf4"/>
+  <text x="334" y="167.05" font-size="23" font-weight="600" fill="#163852">取出新指针</text>
+  <path d="M426 159H452m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="459" y="129" width="172" height="60" rx="8" fill="#e6edf4"/>
+  <text x="545" y="167.05" font-size="23" font-weight="600" fill="#163852">用新指针读</text>
+  <path d="M650 119v80" stroke="#96aebd" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="766" y="149" font-size="24" font-weight="700" fill="#006f62">对象有效</text>
+  <text x="766" y="183" font-size="21" font-weight="500" fill="#006f62">读取新对象</text>
+  <rect x="18" y="234" width="864" height="152" rx="10" fill="#fff"/>
+  <text x="198" y="272" font-size="23" font-weight="700" fill="#163852">中断落在取指针与读取之间</text>
+  <rect x="37" y="299" width="172" height="60" rx="8" fill="#e6edf4"/>
+  <text x="123" y="337.05" font-size="23" font-weight="600" fill="#163852">取出旧指针</text>
+  <path d="M215 329H241m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="248" y="299" width="172" height="60" rx="8" fill="#dcebf9"/>
+  <text x="334" y="337.05" font-size="23" font-weight="600" fill="#235c93">处理中断</text>
+  <path d="M426 329H452m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="459" y="299" width="172" height="60" rx="8" fill="#e6edf4"/>
+  <text x="545" y="337.05" font-size="23" font-weight="600" fill="#163852">用旧指针读</text>
+  <path d="M650 289v80" stroke="#96aebd" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="766" y="319" font-size="24" font-weight="700" fill="#9e3925">对象已释放</text>
+  <text x="766" y="353" font-size="21" font-weight="500" fill="#9e3925">报告违规读取</text>
+</svg>

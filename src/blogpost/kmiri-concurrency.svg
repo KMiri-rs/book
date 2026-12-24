@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="480" viewBox="0 0 900 480" role="img" lang="zh-CN" aria-labelledby="title desc">
+  <title id="title">跨核通知建立的先后关系</title>
+  <desc id="desc">上图甲先写后通知，乙收到通知再读。下图甲发出通知后，两核分别写同一位置，通知无法约束两次写入的顺序。箭头表示同步或程序顺序。</desc>
+  <style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;text-anchor:middle}</style>
+  <rect x="0" y="0" width="900" height="480" rx="16" fill="#f5f8fb"/>
+  <text x="450" y="42" font-size="25" font-weight="700" fill="#163852">箭头表示程序或同步机制保证的先后关系</text>
+  <rect x="18" y="65" width="864" height="150" rx="10" fill="#fff"/>
+  <rect x="38" y="83" width="130" height="40" rx="8" fill="#d7f4e9"/>
+  <text x="103" y="110.35" font-size="21" font-weight="600" fill="#006f62">先写后发</text>
+  <text x="676" y="111" font-size="22" font-weight="700" fill="#006f62">写入先于读取，没有数据竞争</text>
+  <rect x="38" y="142" width="171" height="52" rx="8" fill="#dcebf9"/>
+  <text x="123.5" y="176.05" font-size="23" font-weight="600" fill="#235c93">甲核写数据</text>
+  <path d="M219 168H247m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="258" y="142" width="170" height="52" rx="8" fill="#e6edf4"/>
+  <text x="343" y="176.05" font-size="23" font-weight="600" fill="#163852">甲核发通知</text>
+  <path d="M438 168H466m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="477" y="142" width="169" height="52" rx="8" fill="#e6edf4"/>
+  <text x="561.5" y="176.05" font-size="23" font-weight="600" fill="#163852">乙核收通知</text>
+  <path d="M656 168H684m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="695" y="142" width="167" height="52" rx="8" fill="#d7f4e9"/>
+  <text x="778.5" y="176.05" font-size="23" font-weight="600" fill="#006f62">乙核读数据</text>
+  <rect x="18" y="232" width="864" height="228" rx="10" fill="#fff"/>
+  <rect x="38" y="251" width="130" height="40" rx="8" fill="#ffebe2"/>
+  <text x="103" y="278.35" font-size="21" font-weight="600" fill="#9e3925">先发后写</text>
+  <text x="660" y="279" font-size="22" font-weight="700" fill="#9e3925">两次写入缺少同步，报告数据竞争</text>
+  <rect x="38" y="350" width="170" height="54" rx="8" fill="#e6edf4"/>
+  <text x="123" y="385.05" font-size="23" font-weight="600" fill="#163852">甲核发通知</text>
+  <path d="M208 377H259V335H546m-9 -8 9 8-9 8 M259 377V418H309m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="320" y="391" width="185" height="54" rx="8" fill="#e6edf4"/>
+  <text x="412.5" y="426.05" font-size="23" font-weight="600" fill="#163852">乙核收通知</text>
+  <path d="M515 418H546m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="556" y="308" width="174" height="54" rx="8" fill="#ffebe2"/>
+  <text x="643" y="343.05" font-size="23" font-weight="600" fill="#9e3925">甲核写数据</text>
+  <rect x="556" y="391" width="174" height="54" rx="8" fill="#ffebe2"/>
+  <text x="643" y="426.05" font-size="23" font-weight="600" fill="#9e3925">乙核写数据</text>
+  <path d="M745 329h12v95h-12" stroke="#9e3925" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="810" y="370" font-size="21" font-weight="700" fill="#9e3925">同一</text>
+  <text x="810" y="399" font-size="21" font-weight="700" fill="#9e3925">位置</text>
+</svg>

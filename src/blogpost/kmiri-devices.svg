@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="396" viewBox="0 0 900 396" role="img" lang="zh-CN" aria-labelledby="title desc">
+  <title id="title">设备写入权限何时到期</title>
+  <desc id="desc">在同一块缓冲区上，第一次写入时有权限。内核撤销授权后，第二次写入时对象依然有效，但违反设备授权规则。</desc>
+  <style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;text-anchor:middle}</style>
+  <rect x="0" y="0" width="900" height="396" rx="16" fill="#f5f8fb"/>
+  <text x="450" y="42" font-size="26" font-weight="700" fill="#163852">同一个缓冲区，两次设备写入</text>
+  <rect x="18" y="64" width="864" height="310" rx="10" fill="#fff"/>
+  <text x="214" y="113" font-size="21" font-weight="600" fill="#476379">授权写入</text>
+  <text x="540" y="113" font-size="21" font-weight="600" fill="#476379">收回权限</text>
+  <path d="M192 134H851m-9 -8 9 8-9 8" stroke="#96aebd" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M214 134V282" stroke="#96aebd" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/>
+  <circle cx="214" cy="134" r="5" fill="#476379"/>
+  <path d="M540 134V282" stroke="#96aebd" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5"/>
+  <circle cx="540" cy="134" r="5" fill="#476379"/>
+  <text x="111" y="190" font-size="22" font-weight="700" fill="#163852">内存对象</text>
+  <text x="111" y="262" font-size="22" font-weight="700" fill="#163852">设备权限</text>
+  <rect x="192" y="154" width="660" height="56" rx="8" fill="#dcebf9"/>
+  <text x="522" y="190.05" font-size="23" font-weight="600" fill="#235c93">缓冲区始终有效</text>
+  <rect x="214" y="226" width="323" height="56" rx="8" fill="#d7f4e9"/>
+  <text x="375.5" y="262.05" font-size="23" font-weight="600" fill="#006f62">允许写入</text>
+  <rect x="543" y="226" width="309" height="56" rx="8" fill="#ffebe2"/>
+  <text x="697.5" y="262.05" font-size="23" font-weight="600" fill="#9e3925">授权已撤销</text>
+  <path d="M375 313v-23m-7 8 7-8 7 8" stroke="#006f62" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="375" y="347" font-size="22" font-weight="700" fill="#006f62">第一次写入通过检查</text>
+  <path d="M697 313v-23m-7 8 7-8 7 8" stroke="#9e3925" stroke-width="2.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="697" y="347" font-size="22" font-weight="700" fill="#9e3925">第二次写入违反设备规则</text>
+</svg>
