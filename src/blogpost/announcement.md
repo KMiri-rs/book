@@ -52,7 +52,7 @@ r[announcement.results]
 应用通过系统调用请求内核读写文件、创建进程。验证内核时，关键是应用按什么顺序发出请求、传了哪些参数、怎样使用返回值。
 
 - **降低编写成本。** 大模型能以较低成本快速生成测试，也能批量转写已有用例，省去与内核交互无关的逻辑。
-- **统一表达。** 星绽的[内存映射测试][aster-test]用 C 编写，BlueOS 的库测试既有 [C][blue-c] 也有 [C++][blue-cpp]。KMiri 统一用 Rust 库 `kmiri_user` 表达调用序列。Tock 的[指示灯示例][tock-blink]就从 C 转写成了 Rust。
+- **统一表达。** 各内核项目的用户态测试采用不同的编程语言和测试框架。借助 `kmiri_user`，开发者可以统一描述系统调用的顺序、参数和预期结果。
 - **让差异产生新用例。** 图 3 中，[C++ 原测试][sync-cpp]和 [Rust 改写版][sync-rust]都检查同步后读写位置是否不变。若改成连续同步两次再检查，就多了一项测试。
 
 ![两版代码都把文件读写位置设为 3，同步数据，再确认位置仍为 3。精简版直接检查三次系统调用的返回值。](./kmiri-test-comparison.svg)
@@ -88,10 +88,6 @@ r[announcement.links]
 代码仓库：【[通明湖中心 KMiri 项目](https://github.com/TongmingLAIC/KMiri-rs)】
 
 [miri]: https://doi.org/10.1145/3776690
-[aster-test]: https://github.com/KMiri-rs/asterinas/blob/41290f5bc5a58c4e9f8dbba5ba37137c3b58c978/test/initramfs/src/regression/memory/mmap/mmap_and_fork.c
-[blue-c]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/libs/librs/tests/linux_emulation_test/mqueue.c
-[blue-cpp]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/libs/librs/tests/newlib_c_cc/cpp_threads.cc
-[tock-blink]: https://github.com/TongmingLAIC/KMiri-rs/blob/06b8b2f0647f635fa5105b1406594a05e06dfb01/user-programs/tock/blink.rs#L1-L8
 [sync-cpp]: https://github.com/KMiri-rs/DragonOS/blob/ebc7848074bb9fc16f7d73786361fc00c97be5e8/user/apps/tests/dunitest/suites/normal/fdatasync.cc#L87-L97
 [sync-rust]: https://github.com/TongmingLAIC/KMiri-rs/blob/06b8b2f0647f635fa5105b1406594a05e06dfb01/user-programs/dragonos/fdatasync.rs#L115-L129
 [comparison]: https://github.com/TongmingLAIC/KMiri-rs/pull/488
