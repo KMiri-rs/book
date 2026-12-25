@@ -7,19 +7,21 @@ r[announcement.problem]
 
 程序先从共享变量里复制指针，再用它读数据。定时器中断时，处理函数让共享变量指向新对象，释放旧对象。
 
-[第一组测试][irq-control]中，中断超过 20 次，却没有一次落在这两步之间。20 次读取都成功了。
+图 1 对比了 KMiri 的两组测试。区别只在于，处理中断时，程序是否已经复制了指针。
 
-第二组把中断安排在这两步之间。**共享变量更新了，程序手里的指针却还指向已释放的旧对象。** 程序一读取旧对象，KMiri 就[指出了出错的那一行][irq-report]。
+![第一组中断超过 20 次，20 次读取均通过。第二组在复制指针后中断，恢复时局部副本仍指向已释放的旧对象，KMiri 报告违规读取。](./kmiri-execution.svg)
+
+图 1　[第一组][irq-control]读到新对象，[第二组][irq-report]用旧指针读取已释放的对象
 
 哪怕读回了原值，这次读取也已构成 Rust 中的**未定义行为**，程序的行为不再有保障。如果内存转手分给了另一个进程，旧指针甚至可能读到对方的私有数据。
 
 大模型审计内核，很快就能找到一处读取和一处释放。维护者还得弄清楚，中断真能插进这两步之间吗？即便在全系统模拟器 QEMU 上跑出了崩溃，往往还得翻日志倒查原因。
 
-如图 1 所示，大模型把猜想写成测试，交给 KMiri 运行，再根据诊断调整测试。即使事先没人怀疑这段代码，KMiri 跑内核原有测试时也会逐次检查内存访问。
+如图 2 所示，大模型把猜想写成测试，交给 KMiri 运行，再根据诊断调整测试。即使事先没人怀疑这段代码，KMiri 跑内核原有测试时也会逐次检查内存访问。
 
 ![原有测试与大模型构造的用例进入同一解释执行环境，诊断结果用于调整测试](./kmiri-port-design.svg)
 
-图 1　KMiri 如何配合大模型验证审计结果
+图 2　KMiri 如何配合大模型验证审计结果
 
 ## KMiri 如何扩展 Miri 的抽象机器
 r[announcement.abstract.machine]
@@ -32,20 +34,18 @@ Rust 官方维护的 Miri 已经能在运行用户程序时发现这类错误。
 
 许多 Rust 内核按架构划分模块。团队在 x86-64、RISC-V 等模块旁增加一个**伪架构模块**，用解释器提供的原语代替硬件指令，保留原有的调度器、分配器和驱动。
 
-如图 2 所示，KMiri 在 MIR 层补上四个模型，让 Miri 原有的检查也能用在内核里。
+如图 3 所示，KMiri 在 MIR 层补上四个模型，让 Miri 原有的检查也能用在内核里。
 
 ![内核抽象机器的四个模型及其与解释器和动态检查的关系](./kmiri-abstract-machine.svg)
 
-图 2　白色部分沿用 Miri，蓝色部分经过修改，黄色部分为 KMiri 新增
+图 3　白色部分沿用 Miri，蓝色部分经过修改，黄色部分为 KMiri 新增
 
 ### 执行模型让中断落在两步操作之间
 r[announcement.execution]
 
-第一组测试只在每段连续指令的开头触发中断，而复制指针和读取恰好在同一段里。借助虚拟时钟，KMiri 能在内核允许中断时，让定时器恰好在两步之间到期（图 3）。
+回看图 1，为什么第一组中断这么多，却次次错过？它只在每段连续指令的开头触发中断，而复制指针和读取就在同一段里。
 
-![中断发生在取指针之前时读到新对象，发生在取指针之后时旧指针已失效](./kmiri-execution.svg)
-
-图 3　中断晚一步，手里的指针就失效了
+KMiri 把[中断时机][irq-design]也当作测试输入。借助虚拟时钟，它能让定时器在两步之间到期。内核允许中断时，KMiri 把控制权交给内核的中断处理函数，返回后由 Miri 检查接下来的读取。
 
 解释执行耗时较长。团队正在开发快照机制，保存启动后的内核和解释器状态，避免每次调整中断时机都得重启内核。
 
@@ -120,3 +120,4 @@ r[announcement.links]
 [ipi-before]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/tests/pass/kmiri/smp-ipi-happens-before.rs
 [ipi-after]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/tests/fail/kmiri/smp-ipi-race-after-send.rs
 [dma]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/tests/fail/kmiri/dma-map-after-unmap.rs
+[irq-design]: https://github.com/TongmingLAIC/KMiri-rs/discussions/322
