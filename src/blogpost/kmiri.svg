@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1200 1490" role="img" aria-labelledby="title desc" lang="zh-CN">
+<title id="title">KMiri 软件架构</title>
+<desc id="desc">相对上游 Miri，白色组件未修改，黄色表示新增功能，蓝色表示修改已有功能。MIR 执行核心和抽象机器交互，运行时跟踪内存、借用与并发状态，提供诊断和交互调试。每个组件的 data-src 指向对应源码。</desc>
+<defs>
+  <style>
+    text {font-family:"Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;fill:#15283e;font-size:30px;text-anchor:middle}
+    .head {font-weight:700;font-size:33px}
+    .note {font-size:25px;fill:#415369}
+    .frame {fill:#f5f7fa;stroke:#9caebf;stroke-width:2}
+    .same {fill:#fff;stroke:#67798c;stroke-width:2}
+    .added {fill:#ffea9b;stroke:#b18a1e;stroke-width:2}
+    .modified {fill:#c1e0ff;stroke:#4484c2;stroke-width:2}
+    .link {stroke:#475c70;stroke-width:3;fill:none;marker-end:url(#arrow)}
+    .both {marker-start:url(#arrow)}
+  </style>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0L10 5 0 10Z" fill="#475c70"/></marker>
+</defs>
+<rect width="1200" height="1490" fill="white"/>
+<text x="35" y="68" style="font-size:48px;font-weight:700;text-anchor:start">KMiri 软件架构</text>
+<path d="M36 101H1164" stroke="#25384b" stroke-width="3"/>
+<rect x="640" y="39" width="42" height="30" rx="3" class="same"/>
+<text x="747" y="65" class="">未修改</text>
+<rect x="827" y="39" width="42" height="30" rx="3" class="added"/>
+<text x="934" y="65" class="">新增</text>
+<rect x="1014" y="39" width="42" height="30" rx="3" class="modified"/>
+<text x="1121" y="65" class="">已修改</text>
+<text x="516" y="64" class="note">相对 Miri</text>
+<text x="278" y="153" class="head">Rust 内核与移植层</text>
+<text x="922" y="153" class="head">机器描述  kmiri.toml</text>
+<path class="link" d="M278 170v59"/>
+<text x="397" y="209" class="note">rustc 生成 MIR</text>
+<path class="link" d="M922 170v59"/>
+<text x="1041" y="209" class="note">加载配置</text>
+<rect x="36" y="232" width="484" height="538" rx="10" class="frame"/>
+<text x="278" y="281" class="head">Miri 执行核心</text>
+<rect x="680" y="232" width="484" height="538" rx="10" class="frame"/>
+<text x="922" y="281" class="head">KMiri 抽象机器</text>
+<g class="component" data-src="src/eval.rs" data-symbol=""><title>MIR 解释执行 · src/eval.rs </title>
+<rect x="54" y="305" width="218" height="70" rx="6" class="modified"/>
+<text x="163" y="351" class="">MIR 解释执行</text>
+</g>
+<g class="component" data-src="src/machine.rs" data-symbol=""><title>机器状态 · src/machine.rs </title>
+<rect x="284" y="305" width="218" height="70" rx="6" class="modified"/>
+<text x="393" y="351" class="">机器状态</text>
+</g>
+<g class="component" data-src="src/mirch/config_toml.rs" data-symbol=""><title>配置解析 · src/mirch/config_toml.rs </title>
+<rect x="698" y="305" width="218" height="70" rx="6" class="added"/>
+<text x="807" y="351" class="">配置解析</text>
+</g>
+<g class="component" data-src="src/mirch/boot_info.rs" data-symbol=""><title>引导信息 · src/mirch/boot_info.rs </title>
+<rect x="928" y="305" width="218" height="70" rx="6" class="added"/>
+<text x="1037" y="351" class="">引导信息</text>
+</g>
+<g class="component" data-src="src/shims/foreign_items.rs" data-symbol=""><title>外部调用分派 · src/shims/foreign_items.rs </title>
+<rect x="54" y="398" width="218" height="70" rx="6" class="modified"/>
+<text x="163" y="444" class="">外部调用分派</text>
+</g>
+<g class="component" data-src="src/shims/foreign_items.rs" data-symbol="kern_miri_"><title>内核伪指令 · src/shims/foreign_items.rs kern_miri_</title>
+<rect x="284" y="398" width="218" height="70" rx="6" class="added"/>
+<text x="393" y="444" class="">内核伪指令</text>
+</g>
+<g class="component" data-src="src/mirch/page_table.rs" data-symbol=""><title>页表遍历 · src/mirch/page_table.rs </title>
+<rect x="698" y="398" width="218" height="70" rx="6" class="added"/>
+<text x="807" y="444" class="">页表遍历</text>
+</g>
+<g class="component" data-src="src/mirch/tlb.rs" data-symbol=""><title>TLB 缓存 · src/mirch/tlb.rs </title>
+<rect x="928" y="398" width="218" height="70" rx="6" class="added"/>
+<text x="1037" y="444" class="">TLB 缓存</text>
+</g>
+<g class="component" data-src="src/machine.rs" data-symbol=""><title>内存访问钩子 · src/machine.rs </title>
+<rect x="54" y="491" width="218" height="70" rx="6" class="modified"/>
+<text x="163" y="537" class="">内存访问钩子</text>
+</g>
+<g class="component" data-src="src/concurrency/data_race.rs" data-symbol="set_devices_act"><title>设备访问跟踪 · src/concurrency/data_race.rs set_devices_act</title>
+<rect x="284" y="491" width="218" height="70" rx="6" class="added"/>
+<text x="393" y="537" class="">设备访问跟踪</text>
+</g>
+<g class="component" data-src="src/mirch/physical_mem.rs" data-symbol=""><title>物理内存 · src/mirch/physical_mem.rs </title>
+<rect x="698" y="491" width="218" height="70" rx="6" class="added"/>
+<text x="807" y="537" class="">物理内存</text>
+</g>
+<g class="component" data-src="src/mirch/dma.rs" data-symbol=""><title>DMA 映射 · src/mirch/dma.rs </title>
+<rect x="928" y="491" width="218" height="70" rx="6" class="added"/>
+<text x="1037" y="537" class="">DMA 映射</text>
+</g>
+<g class="component" data-src="src/concurrency/thread.rs" data-symbol=""><title>线程管理 · src/concurrency/thread.rs </title>
+<rect x="54" y="584" width="218" height="70" rx="6" class="modified"/>
+<text x="163" y="630" class="">线程管理</text>
+</g>
+<g class="component" data-src="src/concurrency/thread.rs" data-symbol="apply_cpu_switch"><title>多核切换 · src/concurrency/thread.rs apply_cpu_switch</title>
+<rect x="284" y="584" width="218" height="70" rx="6" class="added"/>
+<text x="393" y="630" class="">多核切换</text>
+</g>
+<g class="component" data-src="src/mirch/bus.rs" data-symbol=""><title>MMIO 总线 · src/mirch/bus.rs </title>
+<rect x="698" y="584" width="218" height="70" rx="6" class="added"/>
+<text x="807" y="630" class="">MMIO 总线</text>
+</g>
+<g class="component" data-src="src/mirch/virtio.rs" data-symbol=""><title>VirtIO 设备 · src/mirch/virtio.rs </title>
+<rect x="928" y="584" width="218" height="70" rx="6" class="added"/>
+<text x="1037" y="630" class="">VirtIO 设备</text>
+</g>
+<g class="component" data-src="src/concurrency/scheduler.rs" data-symbol=""><title>执行调度 · src/concurrency/scheduler.rs </title>
+<rect x="54" y="677" width="218" height="70" rx="6" class="modified"/>
+<text x="163" y="723" class="">执行调度</text>
+</g>
+<g class="component" data-src="src/concurrency/scheduler.rs" data-symbol="deliver_irq"><title>中断投递 · src/concurrency/scheduler.rs deliver_irq</title>
+<rect x="284" y="677" width="218" height="70" rx="6" class="added"/>
+<text x="393" y="723" class="">中断投递</text>
+</g>
+<g class="component" data-src="src/mirch/irq.rs" data-symbol=""><title>中断状态 · src/mirch/irq.rs </title>
+<rect x="698" y="677" width="218" height="70" rx="6" class="added"/>
+<text x="807" y="723" class="">中断状态</text>
+</g>
+<g class="component" data-src="src/mirch/irq_points.rs" data-symbol=""><title>注入点选择 · src/mirch/irq_points.rs </title>
+<rect x="928" y="677" width="218" height="70" rx="6" class="added"/>
+<text x="1037" y="723" class="">注入点选择</text>
+</g>
+<path class="link" d="M278 770v75"/>
+<path class="link" d="M922 770v75"/>
+<path class="link" d="M681 340H523"/>
+<text x="600" y="323" class="note">引导信息</text>
+<path class="link" d="M523 463H677"/>
+<text x="600" y="444" class="note">伪指令</text>
+<path class="link both" d="M523 552H677"/>
+<text x="600" y="533" class="note">访存 / I/O</text>
+<path class="link" d="M681 712H523"/>
+<text x="600" y="693" class="note">中断</text>
+<text x="600" y="819" class="note">执行期间同步更新检查状态</text>
+<rect x="36" y="848" width="1128" height="404" rx="10" class="frame"/>
+<text x="232" y="898" class="head">内存分配与映射</text>
+<g class="component" data-src="src/alloc_addresses/mod.rs" data-symbol=""><title>分配地址管理 · src/alloc_addresses/mod.rs </title>
+<rect x="54" y="918" width="356" height="70" rx="6" class="modified"/>
+<text x="232" y="964" class="">分配地址管理</text>
+</g>
+<g class="component" data-src="src/alloc_addresses/kernel_object.rs" data-symbol="kernel_pool_born"><title>内存池登记 · src/alloc_addresses/kernel_object.rs kernel_pool_born</title>
+<rect x="54" y="1000" width="356" height="70" rx="6" class="added"/>
+<text x="232" y="1046" class="">内存池登记</text>
+</g>
+<g class="component" data-src="src/alloc_addresses/kernel_object.rs" data-symbol="kernel_object_born"><title>对象分配与释放 · src/alloc_addresses/kernel_object.rs kernel_object_born</title>
+<rect x="54" y="1082" width="356" height="70" rx="6" class="added"/>
+<text x="232" y="1128" class="">对象分配与释放</text>
+</g>
+<g class="component" data-src="src/alloc_addresses/vmap.rs" data-symbol=""><title>非连续物理页映射 · src/alloc_addresses/vmap.rs </title>
+<rect x="54" y="1164" width="356" height="70" rx="6" class="added"/>
+<text x="232" y="1210" class="">非连续物理页映射</text>
+</g>
+<text x="600" y="898" class="head">借用与指针</text>
+<g class="component" data-src="src/borrow_tracker/stacked_borrows/mod.rs" data-symbol=""><title>栈式借用跟踪 · src/borrow_tracker/stacked_borrows/mod.rs </title>
+<rect x="422" y="918" width="356" height="70" rx="6" class="modified"/>
+<text x="600" y="964" class="">栈式借用跟踪</text>
+</g>
+<g class="component" data-src="src/borrow_tracker/tree_borrows/mod.rs" data-symbol=""><title>树式借用跟踪 · src/borrow_tracker/tree_borrows/mod.rs </title>
+<rect x="422" y="1000" width="356" height="70" rx="6" class="modified"/>
+<text x="600" y="1046" class="">树式借用跟踪</text>
+</g>
+<g class="component" data-src="src/borrow_tracker/tree_borrows/perms.rs" data-symbol=""><title>树式借用权限规则 · src/borrow_tracker/tree_borrows/perms.rs </title>
+<rect x="422" y="1082" width="356" height="70" rx="6" class="same"/>
+<text x="600" y="1128" class="">树式借用权限规则</text>
+</g>
+<g class="component" data-src="src/provenance_gc.rs" data-symbol=""><title>指针出处垃圾回收 · src/provenance_gc.rs </title>
+<rect x="422" y="1164" width="356" height="70" rx="6" class="same"/>
+<text x="600" y="1210" class="">指针出处垃圾回收</text>
+</g>
+<text x="968" y="898" class="head">并发与同步</text>
+<g class="component" data-src="src/concurrency/data_race.rs" data-symbol=""><title>数据竞争检测 · src/concurrency/data_race.rs </title>
+<rect x="790" y="918" width="356" height="70" rx="6" class="modified"/>
+<text x="968" y="964" class="">数据竞争检测</text>
+</g>
+<g class="component" data-src="src/concurrency/data_race.rs" data-symbol="devices_to_thread"><title>设备与线程同步 · src/concurrency/data_race.rs devices_to_thread</title>
+<rect x="790" y="1000" width="356" height="70" rx="6" class="added"/>
+<text x="968" y="1046" class="">设备与线程同步</text>
+</g>
+<g class="component" data-src="src/concurrency/vector_clock.rs" data-symbol=""><title>向量时钟 · src/concurrency/vector_clock.rs </title>
+<rect x="790" y="1082" width="356" height="70" rx="6" class="same"/>
+<text x="968" y="1128" class="">向量时钟</text>
+</g>
+<g class="component" data-src="src/concurrency/weak_memory.rs" data-symbol=""><title>弱内存模拟 · src/concurrency/weak_memory.rs </title>
+<rect x="790" y="1164" width="356" height="70" rx="6" class="same"/>
+<text x="968" y="1210" class="">弱内存模拟</text>
+</g>
+<path class="link" d="M278 1252v63"/>
+<path class="link both" d="M922 1252v63"/>
+<text x="600" y="1298" class="head">诊断与调试</text>
+<g class="component" data-src="src/diagnostics.rs" data-symbol=""><title>运行时诊断 · src/diagnostics.rs </title>
+<rect x="36" y="1318" width="484" height="70" rx="6" class="modified"/>
+<text x="278" y="1364" class="">运行时诊断</text>
+</g>
+<g class="component" data-src="src/debugger/mod.rs" data-symbol=""><title>MIR 交互式调试器 · src/debugger/mod.rs </title>
+<rect x="680" y="1318" width="484" height="70" rx="6" class="added"/>
+<text x="922" y="1364" class="">MIR 交互式调试器</text>
+</g>
+<text x="600" y="1450" class="note">Miri 5e8df101b   →   KMiri c053cfb99     ·     按功能标色，已有模块中的新增功能也标黄</text>
+</svg>

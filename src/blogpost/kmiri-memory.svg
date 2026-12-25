@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="406" viewBox="0 0 900 406" role="img" lang="zh-CN" aria-labelledby="title desc">
+  <title id="title">同一地址上的两次分配</title>
+  <desc id="desc">内核先把一块空间分给甲，释放后又分给乙。地址相同，指针的来源却指向不同的分配记录。</desc>
+  <style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;text-anchor:middle}</style>
+  <rect x="0" y="0" width="900" height="406" rx="16" fill="#f5f8fb"/>
+  <text x="450" y="42" font-size="26" font-weight="700" fill="#163852">同一块物理内存，先后交给两个对象</text>
+  <rect x="18" y="64" width="864" height="321" rx="10" fill="#fff"/>
+  <text x="104" y="134" font-size="22" font-weight="700" fill="#163852">内存状态</text>
+  <rect x="196" y="95" width="240" height="62" rx="8" fill="#dcebf9"/>
+  <text x="316" y="134.05" font-size="23" font-weight="600" fill="#235c93">对象甲占用</text>
+  <rect x="443" y="95" width="125" height="62" rx="8" fill="#e6edf4"/>
+  <text x="505.5" y="134.05" font-size="23" font-weight="600" fill="#476379">空闲</text>
+  <rect x="575" y="95" width="275" height="62" rx="8" fill="#d7f4e9"/>
+  <text x="712.5" y="134.05" font-size="23" font-weight="600" fill="#006f62">对象乙占用</text>
+  <path d="M196 182H850m-9 -8 9 8-9 8" stroke="#96aebd" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="196" cy="182" r="5" fill="#476379"/>
+  <text x="196" y="214" font-size="20" font-weight="500" fill="#476379">分配给甲</text>
+  <circle cx="440" cy="182" r="5" fill="#476379"/>
+  <text x="440" y="214" font-size="20" font-weight="500" fill="#476379">释放甲</text>
+  <circle cx="571" cy="182" r="5" fill="#476379"/>
+  <text x="571" y="214" font-size="20" font-weight="500" fill="#476379">分配给乙</text>
+  <path d="M44 239H856" stroke="#e6edf4" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="104" y="290" font-size="22" font-weight="700" fill="#163852">旧指针</text>
+  <text x="104" y="351" font-size="22" font-weight="700" fill="#163852">新指针</text>
+  <rect x="196" y="257" width="245" height="48" rx="8" fill="#dcebf9"/>
+  <text x="318.5" y="288.35" font-size="21" font-weight="600" fill="#235c93">来源是对象甲的分配</text>
+  <path d="M451 281H510m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="522" y="257" width="328" height="48" rx="8" fill="#ffebe2"/>
+  <text x="686" y="288.7" font-size="22" font-weight="600" fill="#9e3925">甲已释放，访问报错</text>
+  <rect x="196" y="318" width="245" height="48" rx="8" fill="#d7f4e9"/>
+  <text x="318.5" y="349.35" font-size="21" font-weight="600" fill="#006f62">来源是对象乙的分配</text>
+  <path d="M451 342H510m-9 -8 9 8-9 8" stroke="#476379" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="522" y="318" width="328" height="48" rx="8" fill="#d7f4e9"/>
+  <text x="686" y="349.7" font-size="22" font-weight="600" fill="#006f62">乙仍有效，可以访问</text>
+</svg>

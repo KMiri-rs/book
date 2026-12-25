@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="490" viewBox="0 0 920 490" role="img" aria-labelledby="title desc">
+<title id="title">中断发生时，指针复制了吗？</title>
+<desc id="desc">两组读取前共享变量都指向新对象，只有第二组的指针副本还指向已释放的旧对象。</desc>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;text-anchor:middle;fill:#163852}.irq{fill:#225ca1}.ok{fill:#006f62}.bad{fill:#a33825}</style>
+<rect width="920" height="490" rx="16" fill="#eff4f9"/>
+<text x="460" y="42" font-size="25" font-weight="700">中断发生在复制指针之前，还是之后？</text>
+<g transform="translate(16 62)">
+<rect width="436" height="410" rx="12" fill="white"/>
+<text x="218" y="36" class="" font-size="21" font-weight="600">第一组　先中断，再复制</text>
+<rect x="16" y="58" width="114" height="46" rx="8" fill="#dcebf9"/>
+<text x="73" y="88" class="irq" font-size="21" font-weight="600">处理中断</text>
+<text x="145" y="88" class="" font-size="21" font-weight="600">→</text>
+<rect x="161" y="58" width="114" height="46" rx="8" fill="#edf2f6"/>
+<text x="218" y="88" class="" font-size="21" font-weight="600">复制指针</text>
+<text x="290" y="88" class="" font-size="21" font-weight="600">→</text>
+<rect x="306" y="58" width="114" height="46" rx="8" fill="#edf2f6"/>
+<text x="363" y="88" class="" font-size="21" font-weight="600">读取</text>
+<text x="218" y="145" class="" font-size="19" font-weight="600">读取时，两个指针各指向哪里？</text>
+<rect x="20" y="167" width="130" height="50" rx="8" fill="#edf2f6"/>
+<text x="85" y="199" class="" font-size="21" font-weight="600">共享变量</text>
+<rect x="20" y="242" width="130" height="50" rx="8" fill="#edf2f6"/>
+<text x="85" y="274" class="" font-size="21" font-weight="600">指针副本</text>
+<rect x="244" y="167" width="174" height="50" rx="8" fill="#def5ee"/>
+<text x="331" y="199" class="ok" font-size="21" font-weight="600">新对象 · 有效</text>
+<rect x="244" y="242" width="174" height="50" rx="8" fill="#f3f4f6"/>
+<text x="331" y="274" class="" font-size="21" font-weight="600">旧对象 · 已释放</text>
+<path d="M151 192H237m-10 -7 10 7-10 7" stroke="#008372" stroke-width="3" fill="none"/>
+<path d="M151 267C222 267 174 206 237 206m-10 -7 10 7-10 7" stroke="#008372" stroke-width="3" fill="none"/>
+<path d="M20 316H416" stroke="#dce5ef"/>
+<text x="218" y="352" class="" font-size="20" font-weight="600">中断超过 20 次，都在两步之外</text>
+<text x="218" y="389" class="ok" font-size="24" font-weight="600">20 次读取全部通过</text>
+</g>
+<g transform="translate(468 62)">
+<rect width="436" height="410" rx="12" fill="white"/>
+<text x="218" y="36" class="" font-size="21" font-weight="600">第二组　先复制，再中断</text>
+<rect x="16" y="58" width="114" height="46" rx="8" fill="#edf2f6"/>
+<text x="73" y="88" class="" font-size="21" font-weight="600">复制指针</text>
+<text x="145" y="88" class="" font-size="21" font-weight="600">→</text>
+<rect x="161" y="58" width="114" height="46" rx="8" fill="#dcebf9"/>
+<text x="218" y="88" class="irq" font-size="21" font-weight="600">处理中断</text>
+<text x="290" y="88" class="" font-size="21" font-weight="600">→</text>
+<rect x="306" y="58" width="114" height="46" rx="8" fill="#edf2f6"/>
+<text x="363" y="88" class="" font-size="21" font-weight="600">读取</text>
+<text x="218" y="145" class="" font-size="19" font-weight="600">读取时，两个指针各指向哪里？</text>
+<rect x="20" y="167" width="130" height="50" rx="8" fill="#edf2f6"/>
+<text x="85" y="199" class="" font-size="21" font-weight="600">共享变量</text>
+<rect x="20" y="242" width="130" height="50" rx="8" fill="#edf2f6"/>
+<text x="85" y="274" class="" font-size="21" font-weight="600">指针副本</text>
+<rect x="244" y="167" width="174" height="50" rx="8" fill="#def5ee"/>
+<text x="331" y="199" class="ok" font-size="21" font-weight="600">新对象 · 有效</text>
+<rect x="244" y="242" width="174" height="50" rx="8" fill="#fbe8e3"/>
+<text x="331" y="274" class="bad" font-size="21" font-weight="600">旧对象 · 已释放</text>
+<path d="M151 192H237m-10 -7 10 7-10 7" stroke="#008372" stroke-width="3" fill="none"/>
+<path d="M151 267H237m-10 -7 10 7-10 7" stroke="#b7422b" stroke-width="3" fill="none"/>
+<path d="M20 316H416" stroke="#dce5ef"/>
+<text x="218" y="352" class="" font-size="20" font-weight="600">共享变量更新了，副本仍是旧指针</text>
+<text x="218" y="389" class="bad" font-size="24" font-weight="600">KMiri 报告释放后访问</text>
+</g>
+</svg>

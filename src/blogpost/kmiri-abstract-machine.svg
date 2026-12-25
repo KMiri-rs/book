@@ -1,0 +1,377 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="100%" viewBox="0 0 1440 2232" role="img" aria-labelledby="title desc" lang="zh-CN">
+  <title id="title">KMiri · 面向 Rust 内核的抽象机器</title>
+  <desc id="desc">内核、移植层和可选的 Rust 用户程序编译为 MIR。解释器按照抽象机器的规则推进执行。机器描述决定初始环境。执行、内存、并发和设备模型共享运行状态，动态检查贯穿执行。白色功能沿用上游，黄色为新增，蓝色为修改。悬停可查看源码。</desc>
+  <defs>
+    <style>
+      text {font: 30px "Noto Sans CJK SC","PingFang SC","Microsoft YaHei",sans-serif;fill:#142c44;text-anchor:middle}
+      .title {font-size:50px;font-weight:700}
+      .h {font-size:36px;font-weight:700}
+      .sub {font-size:32px;font-weight:700}
+      .note {font-size:26px;fill:#3e576c}
+      .en {font: bold 22px "DejaVu Sans",sans-serif;letter-spacing:2px;fill:#536c82}
+      .panel {fill:#f2f5f8;stroke:#9aadbe;stroke-width:2}
+      .same {fill:white;stroke:#788ea2;stroke-width:2}
+      .added {fill:#ffeb9f;stroke:#bd9327;stroke-width:2}
+      .modified {fill:#c8e4ff;stroke:#528cc4;stroke-width:2}
+      .wire {fill:none;stroke:#344f67;stroke-width:3;marker-end:url(#arrow)}
+      .rule {stroke:#a8b8c7;stroke-width:2}
+    </style>
+    <marker id="arrow" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M0 0L12 6 0 12Z" fill="#344f67"/>
+    </marker>
+  </defs>
+  <rect width="1440" height="2232" fill="white"/>
+  <g id="legend">
+    <text x="40" y="72" class="title" style="text-anchor:start">KMiri 内核抽象机器</text>
+    <text x="772" y="65" class="note" style="text-anchor:middle">相对 Miri</text>
+    <rect x="882" y="39" width="37" height="30" rx="3" class="same"/>
+    <text x="935" y="65" class="" style="text-anchor:start">未修改</text>
+    <rect x="1062" y="39" width="37" height="30" rx="3" class="added"/>
+    <text x="1115" y="65" class="" style="text-anchor:start">新增</text>
+    <rect x="1242" y="39" width="37" height="30" rx="3" class="modified"/>
+    <text x="1295" y="65" class="" style="text-anchor:start">已修改</text>
+    <path d="M40 103H1400" class="rule"/>
+  </g>
+  <g id="kernel-input">
+    <rect x="40" y="138" width="1000" height="194" rx="10" class="panel"/>
+    <text x="70" y="192" class="h" style="text-anchor:start">Rust 内核</text>
+    <text x="1008" y="191" class="" style="text-anchor:end">星绽  ·  Tock  ·  BlueOS  ·  X-Kernel  ·  DragonOS</text>
+    <path d="M68 205H1012 M68 267H1012" class="rule"/>
+    <text x="70" y="247" class="sub" style="text-anchor:start">架构移植层</text>
+    <text x="1008" y="246" class="" style="text-anchor:end">启动入口　中断处理　上下文切换　分配通知</text>
+    <text x="70" y="311" class="sub" style="text-anchor:start">用户程序（可选）</text>
+    <text x="1008" y="310" style="text-anchor:end">安全 Rust 函数　·　kmiri_user</text>
+    <path d="M540 332V412" class="wire"/>
+    <text x="561" y="383" class="note" style="text-anchor:start">rustc 编译为 MIR</text>
+  </g>
+  <g id="configuration">
+    <rect x="1070" y="138" width="330" height="447" rx="10" class="panel"/>
+    <text x="1235" y="192" class="h" style="text-anchor:middle">机器描述</text>
+    <text x="1235" y="242" class="" style="text-anchor:middle">kmiri.toml</text>
+    <path d="M1096 270H1374" class="rule"/>
+    <text x="1235" y="324" class="" style="text-anchor:middle">CPU 与内存布局</text>
+    <text x="1235" y="376" class="" style="text-anchor:middle">设备与中断源</text>
+    <text x="1235" y="428" class="" style="text-anchor:middle">定点中断注入</text>
+    <text x="1235" y="480" class="" style="text-anchor:middle">多核切换策略</text>
+    <g class="component" data-src="src/mirch/config_toml.rs">
+      <title>配置解析 · src/mirch/config_toml.rs</title>
+    <rect x="1090" y="505" width="290" height="60" rx="6" class="added"/>
+    <text x="1235" y="546" class="" style="text-anchor:middle">配置解析</text>
+    </g>
+    <path d="M1235 585V673" class="wire"/>
+    <text x="1256" y="637" class="note" style="text-anchor:start">初始化</text>
+  </g>
+  <g id="interpreter">
+    <rect x="40" y="415" width="1000" height="170" rx="10" class="panel"/>
+    <text x="68" y="470" class="h" style="text-anchor:start">MIR 解释器</text>
+    <text x="1010" y="468" class="note" style="text-anchor:end">逐步执行内核与用户程序</text>
+    <g class="component" data-src="src/eval.rs">
+      <title>解释执行 · src/eval.rs</title>
+    <rect x="60" y="503" width="231" height="60" rx="6" class="modified"/>
+    <text x="175" y="544" class="" style="text-anchor:middle">解释执行</text>
+    </g>
+    <g class="component" data-src="src/shims/foreign_items.rs">
+      <title>外部调用分派 · src/shims/foreign_items.rs</title>
+    <rect x="303" y="503" width="231" height="60" rx="6" class="modified"/>
+    <text x="418" y="544" class="" style="text-anchor:middle">外部调用分派</text>
+    </g>
+    <g class="component" data-src="src/machine.rs">
+      <title>访存钩子 · src/machine.rs</title>
+    <rect x="546" y="503" width="231" height="60" rx="6" class="modified"/>
+    <text x="661" y="544" class="" style="text-anchor:middle">访存钩子</text>
+    </g>
+    <g class="component" data-src="src/concurrency/scheduler.rs">
+      <title>执行调度 · src/concurrency/scheduler.rs</title>
+    <rect x="789" y="503" width="231" height="60" rx="6" class="modified"/>
+    <text x="904" y="544" class="" style="text-anchor:middle">执行调度</text>
+    </g>
+    <path d="M220 585V673" class="wire"/>
+    <text x="242" y="637" class="note" style="text-anchor:start">操作请求与访存</text>
+    <path d="M810 675V588" class="wire"/>
+    <text x="788" y="637" class="note" style="text-anchor:end">返回值、中断与切换</text>
+  </g>
+  <g id="kernel-abstract-machine">
+    <rect x="40" y="676" width="1360" height="1242" rx="16" fill="#fff" stroke="#243f58" stroke-width="4"/>
+    <path fill="#1c374f" d="M56 676H1384Q1400 676 1400 692V758H40V692Q40 676 56 676"/>
+    <text x="70" y="731" class="h" style="text-anchor:start;fill:white">内核抽象机器</text>
+    <text x="1368" y="728" class="en" style="text-anchor:end;fill:#e5eff7">KERNEL ABSTRACT MACHINE</text>
+    <g id="interface">
+      <text x="70" y="810" class="sub" style="text-anchor:start">机器接口</text>
+      <text x="1368" y="809" class="note" style="text-anchor:end">kern_miri_* 原语与设备访问拦截</text>
+      <g class="component" data-src="src/mirch/boot_info.rs">
+        <title>引导信息 · src/mirch/boot_info.rs</title>
+      <rect x="68" y="835" width="317" height="60" rx="6" class="added"/>
+      <text x="226" y="876" class="" style="text-anchor:middle">引导信息</text>
+      </g>
+      <g class="component" data-src="src/shims/foreign_items.rs" data-symbol="kern_miri_context_switch">
+        <title>控制伪指令 · src/shims/foreign_items.rs · kern_miri_context_switch</title>
+      <rect x="397" y="835" width="317" height="60" rx="6" class="added"/>
+      <text x="555" y="876" class="" style="text-anchor:middle">控制伪指令</text>
+      </g>
+      <g class="component" data-src="src/shims/foreign_items.rs" data-symbol="kern_miri_object_born">
+        <title>内存分配通知 · src/shims/foreign_items.rs · kern_miri_object_born</title>
+      <rect x="726" y="835" width="317" height="60" rx="6" class="added"/>
+      <text x="884" y="876" class="" style="text-anchor:middle">内存分配通知</text>
+      </g>
+      <g class="component" data-src="src/mirch/bus.rs">
+        <title>设备访问拦截 · src/mirch/bus.rs</title>
+      <rect x="1055" y="835" width="317" height="60" rx="6" class="added"/>
+      <text x="1213" y="876" class="" style="text-anchor:middle">设备访问拦截</text>
+      </g>
+    </g>
+    <g id="execution">
+      <rect x="68" y="920" width="642" height="362" rx="10" class="panel"/>
+      <text x="90" y="969" class="sub" style="text-anchor:start">执行模型</text>
+      <text x="688" y="967" class="en" style="text-anchor:end">EXECUTION</text>
+      <g class="component" data-src="src/concurrency/thread.rs">
+        <title>线程与调用栈 · src/concurrency/thread.rs</title>
+      <rect x="84" y="993" width="299" height="60" rx="6" class="modified"/>
+      <text x="233" y="1034" class="" style="text-anchor:middle">线程与调用栈</text>
+      </g>
+      <g class="component" data-src="src/concurrency/thread.rs" data-symbol="switch_to">
+        <title>上下文切换 · src/concurrency/thread.rs · switch_to</title>
+      <rect x="395" y="993" width="299" height="60" rx="6" class="added"/>
+      <text x="544" y="1034" class="" style="text-anchor:middle">上下文切换</text>
+      </g>
+      <g class="component" data-src="src/concurrency/thread.rs" data-symbol="apply_cpu_switch">
+        <title>多核交错执行 · src/concurrency/thread.rs · apply_cpu_switch</title>
+      <rect x="84" y="1063" width="299" height="60" rx="6" class="added"/>
+      <text x="233" y="1104" class="" style="text-anchor:middle">多核交错执行</text>
+      </g>
+      <g class="component" data-src="src/shims/kmiri_user_flow.rs">
+        <title>用户态暂停与恢复 · src/shims/kmiri_user_flow.rs</title>
+      <rect x="395" y="1063" width="299" height="60" rx="6" class="added"/>
+      <text x="544" y="1104" class="" style="text-anchor:middle">用户态暂停与恢复</text>
+      </g>
+      <g class="component" data-src="src/shims/foreign_items.rs" data-symbol="kern_miri_timer_set">
+        <title>时钟与定时器 · src/shims/foreign_items.rs · kern_miri_timer_set</title>
+      <rect x="84" y="1133" width="299" height="60" rx="6" class="added"/>
+      <text x="233" y="1174" class="" style="text-anchor:middle">时钟与定时器</text>
+      </g>
+      <g class="component" data-src="src/mirch/irq.rs" data-symbol="deliverable_irq">
+        <title>中断屏蔽与挂起 · src/mirch/irq.rs · deliverable_irq</title>
+      <rect x="395" y="1133" width="299" height="60" rx="6" class="added"/>
+      <text x="544" y="1174" class="" style="text-anchor:middle">中断屏蔽与挂起</text>
+      </g>
+      <g class="component" data-src="src/mirch/irq_points.rs">
+        <title>中断注入点 · src/mirch/irq_points.rs</title>
+      <rect x="84" y="1203" width="299" height="60" rx="6" class="added"/>
+      <text x="233" y="1244" class="" style="text-anchor:middle">中断注入点</text>
+      </g>
+      <g class="component" data-src="src/concurrency/scheduler.rs" data-symbol="deliver_irq">
+        <title>中断投递 · src/concurrency/scheduler.rs · deliver_irq</title>
+      <rect x="395" y="1203" width="299" height="60" rx="6" class="added"/>
+      <text x="544" y="1244" class="" style="text-anchor:middle">中断投递</text>
+      </g>
+    </g>
+    <g id="memory">
+      <rect x="730" y="920" width="642" height="362" rx="10" class="panel"/>
+      <text x="752" y="969" class="sub" style="text-anchor:start">内存模型</text>
+      <text x="1350" y="967" class="en" style="text-anchor:end">MEMORY</text>
+      <g class="component" data-src="src/alloc_addresses/mod.rs">
+        <title>分配地址管理 · src/alloc_addresses/mod.rs</title>
+      <rect x="746" y="993" width="299" height="60" rx="6" class="modified"/>
+      <text x="895" y="1034" class="" style="text-anchor:middle">分配地址管理</text>
+      </g>
+      <g class="component" data-src="src/mirch/physical_mem.rs">
+        <title>物理页帧管理 · src/mirch/physical_mem.rs</title>
+      <rect x="1057" y="993" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1034" class="" style="text-anchor:middle">物理页帧管理</text>
+      </g>
+      <g class="component" data-src="src/mirch/page_table.rs">
+        <title>页表遍历 · src/mirch/page_table.rs</title>
+      <rect x="746" y="1063" width="299" height="60" rx="6" class="added"/>
+      <text x="895" y="1104" class="" style="text-anchor:middle">页表遍历</text>
+      </g>
+      <g class="component" data-src="src/mirch/tlb.rs">
+        <title>每核 TLB · src/mirch/tlb.rs</title>
+      <rect x="1057" y="1063" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1104" class="" style="text-anchor:middle">每核 TLB</text>
+      </g>
+      <g class="component" data-src="src/alloc_addresses/kernel_object.rs" data-symbol="kernel_pool_born">
+        <title>内存池登记 · src/alloc_addresses/kernel_object.rs · kernel_pool_born</title>
+      <rect x="746" y="1133" width="299" height="60" rx="6" class="added"/>
+      <text x="895" y="1174" class="" style="text-anchor:middle">内存池登记</text>
+      </g>
+      <g class="component" data-src="src/alloc_addresses/kernel_object.rs" data-symbol="kernel_object_born">
+        <title>对象分配与释放 · src/alloc_addresses/kernel_object.rs · kernel_object_born</title>
+      <rect x="1057" y="1133" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1174" class="" style="text-anchor:middle">对象分配与释放</text>
+      </g>
+      <g class="component" data-src="src/alloc_addresses/kernel_object.rs" data-symbol="kernel_object_realloc_end">
+        <title>对象重分配 · src/alloc_addresses/kernel_object.rs · kernel_object_realloc_end</title>
+      <rect x="746" y="1203" width="299" height="60" rx="6" class="added"/>
+      <text x="895" y="1244" class="" style="text-anchor:middle">对象重分配</text>
+      </g>
+      <g class="component" data-src="src/alloc_addresses/vmap.rs">
+        <title>非连续页映射 · src/alloc_addresses/vmap.rs</title>
+      <rect x="1057" y="1203" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1244" class="" style="text-anchor:middle">非连续页映射</text>
+      </g>
+    </g>
+    <g id="concurrency">
+      <rect x="68" y="1302" width="642" height="362" rx="10" class="panel"/>
+      <text x="90" y="1351" class="sub" style="text-anchor:start">并发模型</text>
+      <text x="688" y="1349" class="en" style="text-anchor:end">CONCURRENCY</text>
+      <g class="component" data-src="src/concurrency/vector_clock.rs">
+        <title>向量时钟 · src/concurrency/vector_clock.rs</title>
+      <rect x="84" y="1375" width="299" height="60" rx="6" class="same"/>
+      <text x="233" y="1416" class="" style="text-anchor:middle">向量时钟</text>
+      </g>
+      <g class="component" data-src="src/concurrency/weak_memory.rs">
+        <title>弱内存模拟 · src/concurrency/weak_memory.rs</title>
+      <rect x="395" y="1375" width="299" height="60" rx="6" class="same"/>
+      <text x="544" y="1416" class="" style="text-anchor:middle">弱内存模拟</text>
+      </g>
+      <g class="component" data-src="src/concurrency/sync.rs">
+        <title>线程同步状态 · src/concurrency/sync.rs</title>
+      <rect x="84" y="1445" width="299" height="60" rx="6" class="same"/>
+      <text x="233" y="1486" class="" style="text-anchor:middle">线程同步状态</text>
+      </g>
+      <g class="component" data-src="src/concurrency/data_race.rs" data-symbol="hand_over_cpu">
+        <title>任务切换同步 · src/concurrency/data_race.rs · hand_over_cpu</title>
+      <rect x="395" y="1445" width="299" height="60" rx="6" class="added"/>
+      <text x="544" y="1486" class="" style="text-anchor:middle">任务切换同步</text>
+      </g>
+      <g class="component" data-src="src/mirch/irq.rs" data-symbol="send_ipi">
+        <title>核间中断同步 · src/mirch/irq.rs · send_ipi</title>
+      <rect x="84" y="1515" width="299" height="60" rx="6" class="added"/>
+      <text x="233" y="1556" class="" style="text-anchor:middle">核间中断同步</text>
+      </g>
+      <g class="component" data-src="src/concurrency/data_race.rs" data-symbol="devices_to_thread">
+        <title>设备与线程同步 · src/concurrency/data_race.rs · devices_to_thread</title>
+      <rect x="395" y="1515" width="299" height="60" rx="6" class="added"/>
+      <text x="544" y="1556" class="" style="text-anchor:middle">设备与线程同步</text>
+      </g>
+      <g class="component" data-src="src/concurrency/data_race.rs" data-symbol="set_devices_act">
+        <title>设备访问跟踪 · src/concurrency/data_race.rs · set_devices_act</title>
+      <rect x="84" y="1585" width="299" height="60" rx="6" class="added"/>
+      <text x="233" y="1626" class="" style="text-anchor:middle">设备访问跟踪</text>
+      </g>
+      <g class="component" data-src="src/concurrency/data_race.rs" data-symbol="set_user_act">
+        <title>用户态访问跟踪 · src/concurrency/data_race.rs · set_user_act</title>
+      <rect x="395" y="1585" width="299" height="60" rx="6" class="added"/>
+      <text x="544" y="1626" class="" style="text-anchor:middle">用户态访问跟踪</text>
+      </g>
+    </g>
+    <g id="devices">
+      <rect x="730" y="1302" width="642" height="362" rx="10" class="panel"/>
+      <text x="752" y="1351" class="sub" style="text-anchor:start">设备模型</text>
+      <text x="1350" y="1349" class="en" style="text-anchor:end">DEVICES</text>
+      <g class="component" data-src="src/mirch/bus.rs">
+        <title>MMIO 总线 · src/mirch/bus.rs</title>
+      <rect x="746" y="1375" width="299" height="60" rx="6" class="added"/>
+      <text x="895" y="1416" class="" style="text-anchor:middle">MMIO 总线</text>
+      </g>
+      <g class="component" data-src="src/mirch/irq.rs" data-symbol="update_irq_lines">
+        <title>设备中断线 · src/mirch/irq.rs · update_irq_lines</title>
+      <rect x="1057" y="1375" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1416" class="" style="text-anchor:middle">设备中断线</text>
+      </g>
+      <g class="component" data-src="src/mirch/dma.rs" data-symbol="dma_unmap">
+        <title>DMA 映射与回收 · src/mirch/dma.rs · dma_unmap</title>
+      <rect x="746" y="1445" width="299" height="60" rx="6" class="added"/>
+      <text x="895" y="1486" class="" style="text-anchor:middle">DMA 映射与回收</text>
+      </g>
+      <g class="component" data-src="src/mirch/dma.rs" data-symbol="translate">
+        <title>设备地址翻译 · src/mirch/dma.rs · translate</title>
+      <rect x="1057" y="1445" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1486" class="" style="text-anchor:middle">设备地址翻译</text>
+      </g>
+      <g class="component" data-src="src/mirch/virtio_mmio.rs">
+        <title>VirtIO 传输层 · src/mirch/virtio_mmio.rs</title>
+      <rect x="746" y="1515" width="299" height="60" rx="6" class="added"/>
+      <text x="895" y="1556" class="" style="text-anchor:middle">VirtIO 传输层</text>
+      </g>
+      <g class="component" data-src="src/mirch/virtio_blk.rs">
+        <title>块设备 · src/mirch/virtio_blk.rs</title>
+      <rect x="1057" y="1515" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1556" class="" style="text-anchor:middle">块设备</text>
+      </g>
+      <g class="component" data-src="src/mirch/virtio_net.rs">
+        <title>网络设备 · src/mirch/virtio_net.rs</title>
+      <rect x="746" y="1585" width="299" height="60" rx="6" class="added"/>
+      <text x="895" y="1626" class="" style="text-anchor:middle">网络设备</text>
+      </g>
+      <g class="component" data-src="src/mirch/virtio_console.rs">
+        <title>控制台 · src/mirch/virtio_console.rs</title>
+      <rect x="1057" y="1585" width="299" height="60" rx="6" class="added"/>
+      <text x="1206" y="1626" class="" style="text-anchor:middle">控制台</text>
+      </g>
+    </g>
+    <g id="checks">
+      <text x="70" y="1717" class="sub" style="text-anchor:start">动态检查</text>
+      <text x="1368" y="1716" class="note" style="text-anchor:end">贯穿执行过程，区分 Rust 未定义行为与机器规则违规</text>
+      <g class="component" data-src="src/borrow_tracker/stacked_borrows/mod.rs">
+        <title>栈式借用检查 · src/borrow_tracker/stacked_borrows/mod.rs</title>
+      <rect x="68" y="1747" width="317" height="60" rx="6" class="modified"/>
+      <text x="226" y="1788" class="" style="text-anchor:middle">栈式借用检查</text>
+      </g>
+      <g class="component" data-src="src/borrow_tracker/tree_borrows/mod.rs">
+        <title>树式借用检查 · src/borrow_tracker/tree_borrows/mod.rs</title>
+      <rect x="397" y="1747" width="317" height="60" rx="6" class="modified"/>
+      <text x="555" y="1788" class="" style="text-anchor:middle">树式借用检查</text>
+      </g>
+      <g class="component" data-src="src/concurrency/data_race.rs">
+        <title>数据竞争检测 · src/concurrency/data_race.rs</title>
+      <rect x="726" y="1747" width="317" height="60" rx="6" class="modified"/>
+      <text x="884" y="1788" class="" style="text-anchor:middle">数据竞争检测</text>
+      </g>
+      <g class="component" data-src="src/mirch/dma.rs" data-symbol="check_handed_over">
+        <title>DMA 范围与方向 · src/mirch/dma.rs · check_handed_over</title>
+      <rect x="1055" y="1747" width="317" height="60" rx="6" class="added"/>
+      <text x="1213" y="1788" class="" style="text-anchor:middle">DMA 范围与方向</text>
+      </g>
+      <g class="component" data-src="src/machine.rs" data-symbol="ptr_get_alloc">
+        <title>指针与分配匹配 · src/machine.rs · ptr_get_alloc</title>
+      <rect x="68" y="1819" width="317" height="60" rx="6" class="modified"/>
+      <text x="226" y="1860" class="" style="text-anchor:middle">指针与分配匹配</text>
+      </g>
+      <g class="component" data-src="src/borrow_tracker/tree_borrows/perms.rs">
+        <title>树式借用权限 · src/borrow_tracker/tree_borrows/perms.rs</title>
+      <rect x="397" y="1819" width="317" height="60" rx="6" class="same"/>
+      <text x="555" y="1860" class="" style="text-anchor:middle">树式借用权限</text>
+      </g>
+      <g class="component" data-src="src/alloc_addresses/kernel_object.rs" data-symbol="check_new_object">
+        <title>分配边界与对齐 · src/alloc_addresses/kernel_object.rs · check_new_object</title>
+      <rect x="726" y="1819" width="317" height="60" rx="6" class="added"/>
+      <text x="884" y="1860" class="" style="text-anchor:middle">分配边界与对齐</text>
+      </g>
+      <g class="component" data-src="src/mirch/tlb.rs" data-symbol="take_stale">
+        <title>失效映射访问 · src/mirch/tlb.rs · take_stale</title>
+      <rect x="1055" y="1819" width="317" height="60" rx="6" class="added"/>
+      <text x="1213" y="1860" class="" style="text-anchor:middle">失效映射访问</text>
+      </g>
+    </g>
+  </g>
+  <g id="observability">
+    <path d="M374 1920V1990" class="wire"/>
+    <path d="M1066 1920V1990" class="wire"/>
+    <rect x="40" y="1993" width="668" height="156" rx="10" class="panel"/>
+    <rect x="732" y="1993" width="668" height="156" rx="10" class="panel"/>
+    <text x="64" y="2043" class="sub" style="text-anchor:start">运行时诊断</text>
+    <text x="756" y="2043" class="sub" style="text-anchor:start">MIR 交互式调试器</text>
+    <g class="component" data-src="src/diagnostics.rs">
+      <title>执行结果报告 · src/diagnostics.rs</title>
+    <rect x="60" y="2068" width="308" height="60" rx="6" class="modified"/>
+    <text x="214" y="2109" class="" style="text-anchor:middle">执行结果报告</text>
+    </g>
+    <g class="component" data-src="src/diagnostics.rs" data-symbol="MachineRuleViolation">
+      <title>机器规则违规 · src/diagnostics.rs · MachineRuleViolation</title>
+    <rect x="380" y="2068" width="308" height="60" rx="6" class="added"/>
+    <text x="534" y="2109" class="" style="text-anchor:middle">机器规则违规</text>
+    </g>
+    <g class="component" data-src="src/debugger/tui/pane/stack.rs">
+      <title>调用栈视图 · src/debugger/tui/pane/stack.rs</title>
+    <rect x="752" y="2068" width="308" height="60" rx="6" class="added"/>
+    <text x="906" y="2109" class="" style="text-anchor:middle">调用栈视图</text>
+    </g>
+    <g class="component" data-src="src/debugger/tui/pane/borrow_stacks.rs">
+      <title>借用栈视图 · src/debugger/tui/pane/borrow_stacks.rs</title>
+    <rect x="1072" y="2068" width="308" height="60" rx="6" class="added"/>
+    <text x="1226" y="2109" class="" style="text-anchor:middle">借用栈视图</text>
+    </g>
+  </g>
+  <text x="40" y="2203" class="note" style="text-anchor:start">Miri 5e8df101b  →  KMiri ab743c1f5</text>
+  <text x="1400" y="2203" class="note" style="text-anchor:end">按功能标色  ·  悬停查看源码位置</text>
+</svg>

@@ -42,3 +42,4 @@
   - [LKMM](./appendix/LKMM.md)
   - [死锁](./appendix/deadlock.md)
   - [Rust for Linux 测试](./appendix/rust-for-linux.md)
+  - [推文](./blogpost/announcement.md)
