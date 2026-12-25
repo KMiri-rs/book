@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 430" width="960" height="430" role="img" lang="zh-CN" aria-labelledby="title desc">
+<title id="title">撤映射之后，CPU 1 还能读到哪一页？</title>
+<desc id="desc">CPU 0 撤映射并释放页帧后，若 CPU 1 未刷新 TLB，再读虚拟地址仍可能命中旧帧。</desc>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;text-anchor:middle}</style>
+<rect x="0" y="0" width="960" height="430" rx="16" fill="#f5f8fb"/>
+<rect x="16" y="66" width="928" height="348" rx="10" fill="white"/>
+<text x="480" y="44" fill="#15344b" font-size="26" font-weight="700">撤映射之后，CPU 1 还能读到哪一页？</text>
+<text x="156" y="111" fill="#15344b" font-size="21" font-weight="700">① 两核读过 v</text>
+<text x="480" y="111" fill="#15344b" font-size="21" font-weight="700">② CPU 0 撤映射</text>
+<text x="804" y="111" fill="#15344b" font-size="21" font-weight="700">③ 释放 p 后再读 v</text>
+<rect x="32" y="135" width="248" height="70" rx="10" fill="#e4effe"/>
+<text x="156" y="178" fill="#195799" font-size="19" font-weight="700">页表　v → p</text>
+<path d="M290 170h54m-8 -6l8 6 -8 6" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="356" y="135" width="248" height="70" rx="10" fill="#daf4ed"/>
+<text x="480" y="178" fill="#006e62" font-size="19" font-weight="700">页表　无映射</text>
+<path d="M614 170h54m-8 -6l8 6 -8 6" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="680" y="135" width="248" height="70" rx="10" fill="#daf4ed"/>
+<text x="804" y="178" fill="#006e62" font-size="19" font-weight="700">查页表　访问失败</text>
+<rect x="32" y="248" width="248" height="70" rx="10" fill="#e4effe"/>
+<text x="156" y="291" fill="#195799" font-size="19" font-weight="700">CPU 1 缓存 v → p</text>
+<path d="M290 283h54m-8 -6l8 6 -8 6" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="356" y="248" width="248" height="70" rx="10" fill="#ffebe3"/>
+<text x="480" y="291" fill="#ac3923" font-size="19" font-weight="700">未刷新　仍有 v → p</text>
+<path d="M614 283h54m-8 -6l8 6 -8 6" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="680" y="248" width="248" height="70" rx="10" fill="#ffebe3"/>
+<text x="804" y="291" fill="#ac3923" font-size="19" font-weight="700">命中旧帧 p　违规</text>
+<text x="480" y="376" fill="#496378" font-size="20" font-weight="400">如果 CPU 1 及时刷新，第二次读取就必须重新查页表。</text>
+</svg>
