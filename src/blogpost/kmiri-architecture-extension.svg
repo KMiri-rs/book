@@ -1,0 +1,119 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="1000" viewBox="0 0 1160 1000" role="img" lang="zh-CN" aria-labelledby="title desc">
+  <title id="title">KMiri｜面向 Rust 内核的体系结构安全扩展</title>
+  <desc id="desc">以启用分页的 Mirch 抽象机器为例。内核通过移植层调用机器原语，分配器和驱动声明对象生命周期和 DMA 授权。左侧为处理器、地址翻译、物理内存和设备的访问路径。右侧为 KMiri 在 Miri 解释器中维护的安全元数据和动态检查。内核通知与执行事件共同更新检查状态。Rust 未定义行为和机器规则违规分别诊断。</desc>
+  <defs>
+    <style>
+      text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;fill:#17344c;font-size:21px}
+      .title{font-size:35px;font-weight:750;letter-spacing:.5px}
+      .section{font-size:26px;font-weight:700}
+      .bold{font-weight:700;font-size:23px}
+      .small{font-size:18px;fill:#425e72}
+      .mid{text-anchor:middle}
+      .white{fill:#fff}
+      .cyan{fill:#a7f1e6}
+      .teal{fill:#006b61}
+      .blue{fill:#195d96}
+      .base{fill:white;stroke:#aac4da;stroke-width:1.5}
+      .ext{fill:white;stroke:#8dcabf;stroke-width:1.5}
+      .path,.event,.irq{fill:none;stroke-width:2.5;stroke-linejoin:round}
+      .path{stroke:#296493;marker-end:url(#blue)}
+      .event{stroke:#00796d;marker-end:url(#teal)}
+      .irq{stroke:#296493;stroke-dasharray:6 4;marker-end:url(#blue)}
+    </style>
+    <marker id="blue" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0 11 6 0 12Z" fill="#296493"/></marker>
+    <marker id="teal" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M0 0 11 6 0 12Z" fill="#00796d"/></marker>
+  </defs>
+  <rect width="1160" height="1000" fill="#fff"/>
+  <text x="32" y="52" class="title">KMiri<tspan fill="#9bb3c3"> ｜ </tspan>面向 Rust 内核的体系结构安全扩展</text>
+  <text x="34" y="88" class="small">基于 MIR 解释执行的逻辑架构</text>
+  <path d="M614 81h40" class="path"/><text x="665" y="88" class="small">访问与控制</text>
+  <path d="M805 81h40" class="irq"/><text x="856" y="88" class="small">中断</text>
+  <path d="M939 81h40" class="event"/><text x="990" y="88" class="small">事件与元数据</text>
+  <g id="kernel">
+    <rect x="30" y="112" width="1100" height="126" rx="13" fill="#153753"/>
+    <text x="56" y="151" class="section white">Rust 内核</text>
+    <text x="221" y="151" class="white">任务调度　 / 　内存管理　 / 　文件系统　 / 　设备驱动</text>
+    <path d="M54 170H1106M580 170V222" stroke="#52748b"/>
+    <text x="56" y="211" class="bold white">架构移植层</text>
+    <text x="214" y="211" class="white">上下文切换、页表切换、中断控制</text>
+    <text x="608" y="211" class="bold cyan">通知钩子</text>
+    <text x="748" y="211" class="white">对象分配与释放、DMA 映射与撤销</text>
+  </g>
+  <path class="path" d="M96 238V299"/>
+  <text x="116" y="277" class="blue">MIR 执行　<tspan fill="#8aa5ba">/</tspan>　Mirch 操作原语</text>
+  <path class="event" d="M670 238V299"/>
+  <text x="690" y="277" class="teal">安全扩展接口　<tspan fill="#82afa6">/</tspan>　对象与授权声明原语</text>
+  <g id="mirch">
+    <rect x="30" y="301" width="500" height="561" rx="14" fill="#ebf3fb" stroke="#c0d5e9"/>
+    <text x="55" y="344" class="section blue">Mirch 抽象机器</text>
+    <text x="503" y="343" text-anchor="end" class="small">分页配置示例</text>
+    <rect x="54" y="367" width="452" height="132" rx="9" class="base"/>
+    <text x="76" y="404" class="bold">处理器子系统</text>
+    <text x="483" y="403" class="blue" text-anchor="end">对称多处理（SMP）</text>
+    <rect x="75" y="426" width="98" height="50" rx="5" fill="#dbeafa"/>
+    <rect x="184" y="426" width="98" height="50" rx="5" fill="#dbeafa"/>
+    <text x="124" y="459" class="mid bold blue">CPU 0</text>
+    <text x="233" y="459" class="mid bold blue">CPU 1</text>
+    <text x="305" y="444" class="small">虚拟时钟与定时器</text>
+    <text x="305" y="473" class="small">核间中断（IPI）</text>
+    <path d="M167 499V561" class="path"/>
+    <text x="183" y="537" class="small blue">虚拟地址</text>
+    <path d="M445 562V500" class="irq"/>
+    <text x="429" y="537" text-anchor="end" class="small blue">设备中断</text>
+    <rect x="54" y="563" width="210" height="111" class="base" rx="9"/>
+    <text x="159" y="606" class="bold mid">内存管理单元</text>
+    <text x="159" y="645" class="mid">MMU / TLB</text>
+    <rect x="350" y="563" width="156" height="111" class="base" rx="9"/>
+    <text x="428" y="606" class="bold mid">I/O 子系统</text>
+    <text x="428" y="645" class="mid">VirtIO 设备</text>
+    <path class="path" d="M264 625H349"/>
+    <text x="307" y="609" class="small blue mid">MMIO</text>
+    <path class="path" d="M159 674V737"/>
+    <path class="path" d="M428 674V737"/>
+    <text x="176" y="714" class="small blue">物理地址</text>
+    <text x="410" y="714" class="small blue" text-anchor="end">DMA</text>
+    <rect x="54" y="739" width="452" height="99" class="base" rx="9"/>
+    <text x="280" y="780" class="bold mid">物理内存</text>
+    <text x="280" y="815" class="mid">页表　 / 　内核对象　 / 　设备缓冲区</text>
+  </g>
+  <g id="extension">
+    <rect x="630" y="301" width="500" height="561" rx="14" fill="#e6f6f3" stroke="#a9d9d0"/>
+    <text x="656" y="344" class="section teal">KMiri 安全扩展</text>
+    <text x="1104" y="343" class="small" text-anchor="end">影子状态与动态检查</text>
+    <rect x="654" y="367" width="452" height="278" rx="9" class="ext"/>
+    <text x="675" y="406" class="bold">并发状态</text>
+    <text x="675" y="440">向量时钟、跨核同步关系</text>
+    <path d="M675 460H1085M675 551H1085" stroke="#bcded9"/>
+    <text x="675" y="498" class="bold">内存元数据</text>
+    <text x="675" y="532">指针来源、分配标识、对象边界与生存期</text>
+    <text x="675" y="588" class="bold">DMA 授权表</text>
+    <text x="675" y="622">设备地址范围、传输方向、映射有效性</text>
+    <path d="M880 645V695" class="event"/>
+    <path d="M880 696V647" class="event"/>
+    <text x="898" y="678" class="small teal">查询与更新</text>
+    <rect x="654" y="697" width="452" height="141" rx="9" class="ext"/>
+    <text x="675" y="735" class="bold teal">动态安全检查</text>
+    <text x="675" y="775" class="bold">Miri</text>
+    <text x="780" y="775">访问有效性、别名、数据竞争</text>
+    <text x="675" y="815" class="bold">KMiri</text>
+    <text x="780" y="815">页帧、过期映射、DMA 授权</text>
+  </g>
+  <g id="events">
+    <path d="M506 427H653" class="event"/>
+    <text x="580" y="413" class="small mid teal">同步事件</text>
+    <path d="M506 615H653" class="event"/>
+    <text x="580" y="601" class="small mid teal">DMA 请求</text>
+    <path d="M506 802H653" class="event"/>
+    <text x="580" y="788" class="small mid teal">内存访问</text>
+  </g>
+  <path d="M880 838V891" class="event"/>
+  <g id="diagnostics">
+    <rect x="30" y="893" width="1100" height="85" rx="11" fill="#153753"/>
+    <text x="56" y="944" class="bold white">诊断示例</text>
+    <path stroke="#567a90" d="M184 912V958M658 912V958"/>
+    <text x="210" y="944" class="bold cyan">Rust 未定义行为</text>
+    <text x="414" y="944" class="white">读取已释放的对象</text>
+    <text x="683" y="944" class="bold cyan">机器规则违规</text>
+    <text x="855" y="944" class="white">撤销授权后设备仍写入</text>
+  </g>
+</svg>
