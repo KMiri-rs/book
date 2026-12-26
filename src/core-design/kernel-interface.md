@@ -57,7 +57,7 @@ r[iface.porting]
 
 1. **切换点**：选中移植层的那处 `cfg`；以及把上层内核里碰真实硬件的「如果是 x86-64」改成「x86-64 且不是 KMiri」，走内核给其它架构准备的分支。只改条件，不改代码。
 2. **移植层**：用原语实现内核自己的架构接口。里面不出现真实处理器的寄存器、指令、中断控制器，也不复用原生架构目录的源文件。
-3. **钩子**：内核自己的函数，集中在一个叫 `memory_hooks` 的模块里，在内核交出、收回内存的地方调用，包括分配器的边界和把内存交给设备的地方。名字只说内核做了什么，不提 KMiri 和它的原语；默认什么也不做，指针原样返回，由移植层换成调原语的实现（[有哪些](#r-iface.porting.hooks)）。换不换只在这个模块里用一处编译条件决定。
+3. **钩子**：内核自己的函数，集中在一个叫 `memory_hooks` 的模块里，在内核交出、收回内存的地方调用，包括分配器的边界和把内存交给设备的地方。名字只说内核做了什么，不提 KMiri 和它的原语；默认什么也不做，指针原样返回，由移植层换成调原语的实现（[有哪些，和一个例外](#r-iface.porting.hooks)）。换不换只在这个模块里用一处编译条件决定。
 
 另单列一类**测试入口胶水**（怎么枚举测试、怎么打印结果），不许改内核行为。三类之外的改动逐条写理由。
 
@@ -73,29 +73,29 @@ r[iface.porting]
 | Tock | 27 个文件 2,854 行 | 0 | 0 | 10 |
 | BlueOS | 7 个文件 762 行 | 0 | 1 | 11 |
 
-前三个数由 `port-neutral.py` 数出，BlueOS 的移植层包括给第三方库 `semihosting` 的一个补丁。最后一列数的是源码里写着 `memory_hooks::` 的函数调用，不算钩子模块自己。除了选用移植层实现的那处编译条件，四个内核在移植层外都不出现原语的名字。
+前三个数由 `port-neutral.py` 数出，BlueOS 的移植层包括给第三方库 `semihosting` 的一个补丁。最后一列数的是源码里写着 `memory_hooks::` 的函数调用，不算钩子模块自己。四个内核在移植层外的代码里都不出现原语的名字。
 
 ### 钩子
 r[iface.porting.hooks]
 
 | 钩子 | 什么时候调 | 移植层调的原语 | 谁在用 |
 |---|---|---|---|
-| `frames_allocated` | 页分配器交出页帧 | `alloc_pages`；DragonOS 接着调 `pool_born` | 星绽、DragonOS |
+| `frames_allocated` | 页分配器交出页帧；星绽是在页帧的元数据槽被占用时 | `alloc_pages`；DragonOS 接着调 `pool_born` | 星绽、DragonOS |
 | `frames_freed` | 页帧收回之前 | `dealloc_pages`；DragonOS 先调 `pool_died` | 星绽、DragonOS |
 | `block_created` | 已经分到的一段内存，从此当成一整块 Rust 内存用，例如 slab、页表页、虚拟连续内存 | `pool_born` | 星绽、DragonOS |
 | `block_destroyed` | 这样的一段不再用 | `pool_died` | DragonOS |
 | `object_allocated` | 分配器选好地址之后、交给调用者之前；返回调用者该用的指针 | `object_born` | 四个 |
 | `object_freed` | 对象归还给分配器之前；返回分配器该用的指针 | `object_died` | 四个 |
-| `object_realloc_begin`、`object_realloc_end` | 分配器原地扩缩之前、之后 | 同名的两个 | BlueOS |
+| `object_realloc_begin`、`object_realloc_end` | 分配器扩缩一个对象之前、之后，对象可能搬到新地址 | 同名的两个 | BlueOS |
 | `dma_mapped`、`dma_unmapped` | 把内存交给设备、从设备收回 | `dma_map`、`dma_unmap` | 星绽、DragonOS、Tock |
 
 星绽没有 `block_destroyed`：它的块随页帧一起结束。它另有三个自己的钩子：
 
 - `early_frames_allocated`：启动早期的分配器交出页帧。
-- `frame_metadata_ready`：全部页帧的元数据初始化完了。在这之前登记的页帧是早期分配器已经交出过的，不能再报一次。
+- `frame_metadata_ready`：全部页帧的元数据初始化完了。在这之前占用元数据槽的页帧，要么早期分配器已经交出过，要么本来就不可用，不能再报一次。
 - `copy_cpu_local_section`：给每个从核拷一份每 CPU 变量。只有它的默认实现要做事，就是原来那次 `memcpy`；移植层换成 [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section)。
 
-钩子只影响 KMiri 查得准不准，不影响内核怎么跑：漏调或错调，会造成误报或漏报，不会让内核分到别的地址。
+除了 `copy_cpu_local_section`，钩子只影响 KMiri 查得准不准，不影响内核怎么跑：漏调或错调，会造成误报或漏报，不会让内核分到别的地址。
 
 ## 原语总表
 r[iface.primitives]

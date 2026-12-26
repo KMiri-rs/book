@@ -251,7 +251,7 @@ r[ifs.memory.layers]
 
 - 星绽原生就分「无类型」页帧（用户页、DMA 缓冲、页缓存）和「有类型」两种。前者停在第一层；slab 页、页表页、页帧元数据数组、每 CPU 存储、任务栈在第二层；堆对象和每个元数据槽在第三层。
 - Tock、BlueOS 没有页帧层，块由 `[[pool]]` 给出，只报对象。
-- DragonOS 不分「无类型」和「有类型」：页分配器每交出一块，移植层都先 `alloc_pages` 再 `pool_born`（一个包装函数 `pages_born`），归还时先 `pool_died` 再 `dealloc_pages`，没有页帧停在第一层。slab 从这些块里分对象，在第三层报；vmalloc 的内存也用 `pool_born`，它的页帧不连续（见[块](#r-ifs.memory.block)）。
+- DragonOS 不分「无类型」和「有类型」：页分配器每交出一块，移植层都先 `alloc_pages` 再 `pool_born`（在[钩子](kernel-interface.md#r-iface.porting.hooks) `frames_allocated` 里），归还时先 `pool_died` 再 `dealloc_pages`（在 `frames_freed` 里），没有页帧停在第一层。slab 从这些块里分对象，在第三层报；vmalloc 的内存也用 `pool_born`，它的页帧不连续（见[块](#r-ifs.memory.block)）。
 
 ### 页帧 `alloc_pages(paddr, count)`、`dealloc_pages(paddr, count)`
 r[ifs.memory.pages]
