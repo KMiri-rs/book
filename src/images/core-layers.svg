@@ -16,14 +16,14 @@
 <text x="205" y="267" font-weight="bold">引导程序</text>
 <text x="205" y="343" font-weight="bold">真实 CPU 与 MMU</text>
 <text x="615" y="86" font-weight="bold">内核通用代码</text><text x="615" y="108" font-size="13" fill="#555">通用部分尽量保持原样</text>
-<text x="615" y="162" font-weight="bold">Mirch 架构层</text><text x="615" y="184" font-size="13" fill="#555">纯 Rust：硬件操作改为调用 Shims</text>
+<text x="615" y="162" font-weight="bold">Mirch 架构层</text><text x="615" y="184" font-size="13" fill="#555">纯 Rust：硬件操作改为调用原语</text>
 <text x="615" y="258" font-weight="bold">KMiri 解释器（Mirch 伪架构）</text><text x="615" y="280" font-size="13" fill="#555">伪物理内存 · 页状态 · 页表 · 线程与 CPU</text>
 <text x="615" y="343" font-weight="bold">宿主机上的 Rust 标准库</text>
 </g>
 <line x1="370" y1="90" x2="450" y2="90" stroke="#888" stroke-width="1.5" stroke-dasharray="5 4"/>
 <text x="410" y="82" font-size="13" fill="#555" text-anchor="middle">相同</text>
 <line x1="615" y1="197" x2="615" y2="230" stroke="#444" stroke-width="1.5" marker-end="url(#a)"/>
-<text x="625" y="219" font-size="13" fill="#555">调用 Shims</text>
+<text x="625" y="219" font-size="13" fill="#555">调用原语</text>
 <rect x="452" y="392" width="26" height="16" rx="3" fill="none" stroke="#5b9b4c" stroke-width="2" stroke-dasharray="5 3"/>
 <text x="486" y="405" font-size="13" fill="#555">虚线框内的代码被解释执行，接受 Miri 检查</text>
 </svg>

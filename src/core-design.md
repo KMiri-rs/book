@@ -2,18 +2,18 @@
 
 本章说明 KMiri 怎样让 Miri 理解内核管理的内存和执行过程。Miri 解释执行 Rust MIR，检查执行路径上的未定义行为；它原本面向普通用户态程序（见[引言](intro.md#r-intro.background)），并不自带物理内存、MMU、内核线程或设备模型。KMiri 通过 Mirch 伪架构、地址/对象映射以及一组内核接口补上这些语义。
 
-实现现状以 KMiri commit [`5bbf41b`][kmiri] 为准，四个内核的提交号见[内核接口](core-design/kernel-interface.md)。四个内核用到的机制不一样多：星绽和 DragonOS 开页表、有页帧层、能跑多核；Tock 和 BlueOS 的配置关掉页表（`page_table = false`），没有页帧层，分配器管理的内存由机器描述里的 `[[pool]]` 给出，BlueOS 配两个 CPU，Tock 单核。下文说明的是模型提供的语义，不等于完整硬件仿真。
+实现现状以 KMiri commit [`313f646`][kmiri] 为准，四个内核的提交号见[内核接口](core-design/kernel-interface.md)。四个内核用到的机制不一样多：星绽和 DragonOS 开页表、有页帧层、能跑多核；Tock 和 BlueOS 的配置关掉页表（`page_table = false`），没有页帧层，分配器管理的内存由机器描述里的 `[[pool]]` 给出，BlueOS 配两个 CPU，Tock 单核。下文说明的是模型提供的语义，不等于完整硬件仿真。
 
 ## 设计思路：Mirch 伪 CPU 架构
 r[core.approach]
 
 普通 Miri 跑不了内核，根本原因是内核要直接操作硬件：建立页表，在指定的物理页上存放数据，自己切换线程的栈。在真实机器上，这些事情靠汇编和 CPU 完成；Miri 不能解释汇编，也没有“物理内存”“页表”“CPU”这些概念。
 
-Rust 内核本来就要支持多种 CPU 架构，通常把与硬件相关的代码集中在架构层（如 `arch/x86`、`arch/riscv`）。KMiri 利用了这一点：它定义了一种只存在于解释器中的伪架构 **Mirch**，内核像移植到新架构一样，为 Mirch 写一个架构层。与真实架构不同，这个架构层完全用 Rust 编写，原本要靠汇编完成的硬件操作，改为调用 KMiri 提供的接口（Shims）。Mirch 是一种独立的架构，不是哪种真实处理器的简化版：接口里没有真实处理器的寄存器、指令和中断控制器，机器里也没有真实平台的设备芯片，四个内核用的是同一套接口、同一种机器。
+Rust 内核本来就要支持多种 CPU 架构，通常把与硬件相关的代码集中在架构层（如 `arch/x86`、`arch/riscv`）。KMiri 利用了这一点：它定义了一种只存在于解释器中的伪架构 **Mirch**，内核像移植到新架构一样，为 Mirch 写一个架构层。与真实架构不同，这个架构层完全用 Rust 编写，原本要靠汇编完成的硬件操作，改为调用 KMiri 提供的[原语](#r-core.primitives)。Mirch 是一种独立的架构，不是哪种真实处理器的简化版：接口里没有真实处理器的寄存器、指令和中断控制器，机器里也没有真实平台的设备芯片，四个内核用的是同一套接口、同一种机器。
 
 ![内核在真实硬件上与在 KMiri 中运行的分层对照](images/core-layers.svg)
 
-这样一来，架构层以外的内核代码（内存管理、页表管理、调度器等）尽量保持原样，并在 Miri 中解释执行。需要替换的是整个架构层；架构层以外只插通知钩子，和改几处编译条件。四个内核按同一条[移植规范](core-design/kernel-interface.md#r-iface.porting)接入：一处切换点选中这个架构层（星绽叫 `arch/miri`，其余三个叫 `arch/kmiri`），架构层用 KMiri 的原语实现内核自己的 arch 接口，再在分配器边界和 DMA 交出、收回处插通知。各内核的适配进度见[适配路线图](overview.md#r-overview.kernel.roadmap)。
+这样一来，架构层以外的内核代码（内存管理、页表管理、调度器等）尽量保持原样，并在 Miri 中解释执行。需要替换的是整个架构层；架构层以外只插钩子，和改几处编译条件。四个内核按同一条[移植规范](core-design/kernel-interface.md#r-iface.porting)接入：一处切换点选中这个架构层（星绽叫 `arch/miri`，其余三个叫 `arch/kmiri`），架构层用 KMiri 的原语实现内核自己的 arch 接口，再在分配器边界和 DMA 交出、收回处插钩子。各内核的适配进度见[适配路线图](overview.md#r-overview.kernel.roadmap)。
 
 Mirch 需要替代真实硬件提供几项能力，下表也是本章其余各节的顺序：
 
@@ -29,7 +29,7 @@ Mirch 需要替代真实硬件提供几项能力，下表也是本章其余各�
 
 内核调用的全部接口、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)。
 
-这些设计合在一起，决定了内核用一个地址访问内存时会发生什么。有页表的配置中，KMiri 先按执行这次访问的 CPU 的根页表把虚拟地址翻译为物理地址，配置了 `[tlb]` 时先查这个 CPU 的快表；无页表配置按身份地址处理。之后按物理地址找到所在的 Miri 分配：内核声明的对象或块、`[[kalloc]]` 区域、`[[pool]]`，或者解释器自己的对象（栈变量、static、启动页表）。找到分配后，访问照常接受 Miri 的全部检查。没分配的页帧、非 RAM 区域、已释放的对象和设备窗口各走不同的诊断路径。普通访问查不到映射时报成悬空访问，不模拟成缺页异常交给内核；带非空 `fault` 参数的整块操作与原子操作可把缺页交回内核，用户程序的访问也有独立的缺页路径（见[整块拷贝与可缺页访问](core-design/kernel-interface-semantics.md#r-ifs.bulk)和[用户程序](core-design/kernel-interface-semantics.md#r-ifs.user)）。根页表、页帧状态和对象生命周期由内核及配置提供。
+这些设计合在一起，决定了内核用一个地址访问内存时会发生什么。有页表的配置中，KMiri 先按执行这次访问的 CPU 的根页表把虚拟地址翻译为物理地址，配置了 `[tlb]` 时先查这个 CPU 的快表；无页表配置按身份地址处理。之后按物理地址找到所在的 Miri 分配：内核交出的对象或块、`[[kalloc]]` 区域、`[[pool]]`，或者解释器自己的对象（栈变量、static、启动页表）。找到分配后，访问照常接受 Miri 的全部检查。没分配的页帧、非 RAM 区域、已释放的对象和设备窗口各走不同的诊断路径。普通访问查不到映射时报成悬空访问，不模拟成缺页异常交给内核；带非空 `fault` 参数的整块操作与原子操作可把缺页交回内核，用户程序的访问也有独立的缺页路径（见[整块拷贝与可缺页访问](core-design/kernel-interface-semantics.md#r-ifs.bulk)和[用户程序](core-design/kernel-interface-semantics.md#r-ifs.user)）。根页表、页帧状态和对象生命周期由内核及配置提供。
 
 ## 伪物理内存
 r[core.memory]
@@ -46,7 +46,7 @@ r[core.memory.design]
 
 ![普通 Miri 与 KMiri 的内存与地址对比](images/core-memory.svg)
 
-KMiri 主要扩展对象地址解析与创建来源：对象可以落在伪物理内存的指定地址；内核通过内存记账原语声明页帧、块和对象的生命周期。Miri 仍负责对象内存访问的初始化、边界、provenance、借用和数据竞争检查。
+KMiri 主要扩展对象地址解析与创建来源：对象可以落在伪物理内存的指定地址；内核通过内存记账原语说明页帧、块和对象什么时候开始、什么时候结束。Miri 仍负责对象内存访问的初始化、边界、provenance、借用和数据竞争检查。
 
 `total_mem_size` 指定物理地址上限。`cpu_local_size` 改变 CPU-local 段及内核代码区的大小。启用分页时，`kernel_code_in_linear_map` 可将镜像从默认内核基址切换到线性映射基址。这两个基址由 `PhysConfig` 定义。
 
@@ -72,7 +72,7 @@ r[core.page-state.design]
 
 * **Unused**：未分配。
 * **Untyped**：页分配器已经交出（`kern_miri_alloc_pages`），但还不是 Rust 分配，是一块裸内存。内核只能用 volatile 读写和整块内存操作原语碰它，不能在上面建引用。
-* **Typed**：页帧属于一个 Miri 分配。用途由 `TypedKind` 标识，只有三种：`Pool`（内核用 `kern_miri_pool_born` 把这段页帧声明成一个块）、`PageTable`（解释器替内核建的启动页表）、`CpuLocalCopy`（`kern_miri_link_section_copy` 拷出来的 CPU-local 段副本）。
+* **Typed**：页帧属于一个 Miri 分配。用途由 `TypedKind` 标识，只有三种：`Pool`（内核用 `kern_miri_pool_born` 把这段页帧变成一个块）、`PageTable`（解释器替内核建的启动页表）、`CpuLocalCopy`（`kern_miri_link_section_copy` 拷出来的 CPU-local 段副本）。
 * **NonRam**：不属于可用 RAM 的洞或保留区域；不会被 KMiri 当作可分配 backing。
 
 内核这一侧的状态转换：
@@ -84,7 +84,7 @@ Unused --alloc_pages--> Untyped（裸内存） --pool_born--> Typed（块）
    +-----------------------dealloc_pages------------------+
 ```
 
-不符合的通知（例如对没分配的页帧 `pool_born`、重复分配同一页帧、块和活着的块重叠）报告为页状态 UB，报告中给出物理地址、页号以及期望和实际的状态。
+状态对不上时（例如对没分配的页帧 `pool_born`、重复分配同一页帧、块和活着的块重叠），报 `machine rule violation (frame)`，报告中给出物理地址、页号以及期望和实际的状态。
 
 有了页帧状态，整页的释放后使用也能被发现：页帧回收时，上面的块和对象随之结束，之后再用旧地址访问就找不到分配。
 
@@ -122,7 +122,7 @@ r[core.page-table.design]
 
 **地址翻译。** 内核把一个整数地址当作指针使用时（例如由物理地址换算出虚拟地址再访问），KMiri 按执行这次访问的 CPU 的根页表逐级查找，得到物理地址，再进入页帧状态和分配的查找。
 
-**快表。** 真实 CPU 会缓存地址翻译结果，内核改了映射后要在每个可能缓存过的 CPU 上冲刷。机器描述里写了 `[tlb]` 时，每个 CPU 有自己的快表：按页表规则翻译出来的内核地址会缓存下来，直到内核调用 `kern_miri_tlb_flush_addr` 或 `kern_miri_tlb_flush_all` 冲掉。经过一个页表已经不再支持的旧表项访问，和硬件一样落到旧页帧上；旧页帧在缓存之后被回收的，报 UB（那块内存已经或随时会归别人），否则报一次警告。
+**快表。** 真实 CPU 会缓存地址翻译结果，内核改了映射后要在每个可能缓存过的 CPU 上冲刷。机器描述里写了 `[tlb]` 时，每个 CPU 有自己的快表：按页表规则翻译出来的内核地址会缓存下来，直到内核调用 `kern_miri_tlb_flush_addr` 或 `kern_miri_tlb_flush_all` 冲掉。经过一个页表已经不再支持的旧表项访问，和硬件一样落到旧页帧上；旧页帧在缓存之后被回收的，报 `machine rule violation (translation)`（那块内存已经或随时会归别人），否则报一次警告。
 
 ### 实现
 r[core.page-table.implementation]
@@ -153,7 +153,7 @@ r[core.allocation.design]
 
 对象有两个来源，处理方式不同：
 
-**内核在自己管理的内存上创建的对象。** 内核分配器交出一段内存时，移植层在分配器边界通知 KMiri：`kern_miri_pool_born` 把一段内存声明成一个块，`kern_miri_object_born` 在块里（或直接在裸页帧上、从页边界起）声明一个对象。KMiri 在那个地址建立一个同样大小的 Miri 分配，块和对象的边界就是 Miri 检查越界、释放后使用和二次释放的边界。归还时内核调 `pool_died` 或 `object_died`，对应的分配随之结束。由 KMiri 按需建立的只有两种：启动页表的页，和 CPU-local 段副本里的变量，都是第一次经地址访问到时才建立分配。
+**内核在自己管理的内存上创建的对象。** 内核分配器交出一段内存时，移植层在分配器边界告诉 KMiri：`kern_miri_pool_born` 把一段内存变成一个块，`kern_miri_object_born` 在块里（或直接在裸页帧上、从页边界起）登记一个对象。KMiri 在那个地址建立一个同样大小的 Miri 分配，块和对象的边界就是 Miri 检查越界、释放后使用和二次释放的边界。归还时内核调 `pool_died` 或 `object_died`，对应的分配随之结束。由 KMiri 按需建立的只有两种：启动页表的页，和 CPU-local 段副本里的变量，都是第一次经地址访问到时才建立分配。
 
 **Rust 运行时创建的对象，即栈变量和 static。** 它们仍由 Miri 按原有方式创建，KMiri 在它们第一次需要具体地址时，把它们搬到内核代码区中的对应位置。搬的不只是字节，还有“哪些字节已初始化”和“字节中的指针来自哪个对象”这两类信息，这样 Miri 之后的检查结果不受影响。
 
@@ -238,16 +238,16 @@ r[core.smp.implementation]
 
 </details>
 
-## Shims API 设计
-r[core.shims]
+## 原语
+r[core.primitives]
 
-前面各节中，内核在关键时刻告诉 KMiri 发生了什么，靠的都是 Shims。Shims 是一组由解释器直接实现的函数，共 35 个，名字都以 `kern_miri_` 开头：内核像调用普通 `extern` 函数一样调用它们，KMiri 不去解释函数体，而是更新自己的状态。
+前面各节中，内核在关键时刻告诉 KMiri 发生了什么，靠的都是原语。原语是一组由解释器直接实现的函数，共 35 个，名字都以 `kern_miri_` 开头：内核像调用普通 `extern` 函数一样调用它们，KMiri 不去解释函数体，而是更新自己的状态。
 
 需要内核主动通知，是因为这些信息不在 Rust 代码的语义里：一页分给了谁、现在用来存什么、当前的根页表是哪张、下一个运行哪个任务。在真实机器上，它们要么只存在于内核自己的数据结构中，要么由汇编写进 CPU 寄存器，解释器无从推断。KMiri 尽量只对这类事件要求通知，其余逻辑仍由内核原有代码完成（见[设计目标与原则](goals-and-principles.md)）。
 
-除了 Shims，接口还有三个面：机器描述 `kmiri.toml`，启动时交给内核的启动信息表，和 KMiri 对设备寄存器读写、整块拷贝的识别。接口的全集、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)；每个原语的准确语义见[下一章](core-design/kernel-interface-semantics.md)。
+除了原语，接口还有三个面：机器描述 `kmiri.toml`，启动时交给内核的启动信息表，和 KMiri 对设备寄存器读写、整块拷贝的识别。接口的全集、各内核实际用到哪些、移植时允许改动的范围，见[内核接口](core-design/kernel-interface.md)；每个原语的准确语义见[下一章](core-design/kernel-interface-semantics.md)。
 
-<!-- Permanent source links pinned to KMiri dc4508f and the kernel commits of the kernel-interface chapter. -->
+<!-- Permanent source links pinned to KMiri 313f646 and the kernel commits of the kernel-interface chapter. -->
 [kmiri]: https://github.com/KMiri-rs/KMiri/tree/313f646461c6d992e05143a452096a3745f275af
 [phys-config]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/config.rs
 [toml-config]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/config_toml.rs

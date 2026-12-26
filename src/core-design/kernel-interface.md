@@ -23,10 +23,14 @@ r[iface.faces]
 ## 什么才做成原语
 r[iface.criteria]
 
-一件事能用前三个面解决，就不做原语。原语只有两类，下面的表里用一个字标：
+一件事能用前三个面解决，就不做原语。剩下的要同时满足两条：
 
-- **操**（操作）：要机器做一件事。真机上靠特权指令、汇编，或中断控制器、定时器这类平台硬件完成，例如开关中断、切换上下文、设定时器。KMiri 的机器里没有这些硬件，所以由原语来做。
-- **声**（声明）：机器不用做事，但含义 MIR 看不出来，要由内核说明。例如分配器交出一块内存，在代码里只是算出一个指针；新建一条执行流，在真机上只是往栈里填几个数。
+- 它会改变接下来执行哪条 MIR，或者改变这条 MIR 是不是 UB。
+- 从 MIR 里看不出它发生了。
+
+例如开关中断，在真机上是一条特权指令，MIR 里没有对应的语句；分配器交出一块内存，在代码里只是算出一个指针；新建一条执行流，在真机上只是往栈里填几个数。三者都决定后面的执行或判定，又都看不出来，所以都做成原语。
+
+每个原语都改变机器的状态，写法和用法没有区别。原语只说「发生了什么」，不说对错；对错由 KMiri 按记下的状态判断。
 
 原语里不出现任何真实处理器的寄存器、指令或中断控制器。同一套原语给 x86-64 目标的内核（星绽、DragonOS）和 RISC-V 目标的内核（Tock、BlueOS）用，语义没有按架构区分的地方。机器里也没有真实平台的设备：没有本地 APIC、IOAPIC、PLIC、CLINT、串口芯片、ACPI 表和 PCI 总线，只有 virtio-mmio 设备。
 
@@ -53,7 +57,7 @@ r[iface.porting]
 
 1. **切换点**：选中移植层的那处 `cfg`；以及把上层内核里碰真实硬件的「如果是 x86-64」改成「x86-64 且不是 KMiri」，走内核给其它架构准备的分支。只改条件，不改代码。
 2. **移植层**：用原语实现内核自己的架构接口。里面不出现真实处理器的寄存器、指令、中断控制器，也不复用原生架构目录的源文件。
-3. **通知钩子**：插在内核自己的分配器边界，和 DMA 交出、收回的地方。原生构建下是空操作。
+3. **钩子**：插在内核自己的分配器边界，和 DMA 交出、收回的地方。原生构建下是空操作。
 
 另单列一类**测试入口胶水**（怎么枚举测试、怎么打印结果），不许改内核行为。三类之外的改动逐条写理由。
 
@@ -62,7 +66,7 @@ r[iface.porting]
 - [`tool/port-neutral.py`][port-neutral] 查第 2 条：在移植层里找真实寄存器、指令、中断控制器、平台和架构的名字。上层内核强制要求的名字写进[例外表][port-neutral-toml]，每条写理由。
 - [`tool/port-audit.py`][port-audit] 查移植层之外：列出每一处 `cfg(miri)` 和类似条件并归类，碰到没有规则覆盖的位置就报出来。
 
-| 内核 | 移植层大小 | 真实硬件的名字 | 例外 | 移植层外的通知钩子 |
+| 内核 | 移植层大小 | 真实硬件的名字 | 例外 | 移植层外的钩子 |
 |---|---|---|---|---|
 | 星绽 | 32 个文件 2,908 行 | 0 | 15 | 15 |
 | DragonOS | 43 个文件 5,407 行 | 0 | 24 | 15 |
@@ -74,90 +78,90 @@ r[iface.porting]
 ## 原语总表
 r[iface.primitives]
 
-共 35 个。「类」见[上文](#r-iface.criteria)。最后四列是这个原语在各内核里有没有调用：A 星绽，D DragonOS，T Tock，B BlueOS。点原语名看它的语义。
+共 35 个。最后四列是这个原语在各内核里有没有调用：A 星绽，D DragonOS，T Tock，B BlueOS。点原语名看它的语义。
 
 ### 时间与中断
 r[iface.primitives.irq]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`time_now`](kernel-interface-semantics.md#r-ifs.time) | 读虚拟时间 | 操 | ● | ● | ● | ● |
-| [`timer_set`](kernel-interface-semantics.md#r-ifs.timer) | 设本 CPU 的定时器 | 操 | ● | ● | ● | ● |
-| [`ipi_send`](kernel-interface-semantics.md#r-ifs.ipi) | 发核间中断 | 操 | ● | ● |  | ● |
-| [`irq_line_set_masked`](kernel-interface-semantics.md#r-ifs.irq-line) | 屏蔽、放开一条线 | 操 | ● | ● | ● |  |
-| [`irq_line_ack`](kernel-interface-semantics.md#r-ifs.irq-line) | 应答一条线 | 操 | ● | ● | ● |  |
-| [`irq_enable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 开本 CPU 的中断 | 操 | ● | ● | ● | ● |
-| [`irq_disable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 关本 CPU 的中断 | 操 | ● | ● | ● | ● |
-| [`irq_is_enabled`](kernel-interface-semantics.md#r-ifs.irq-entry) | 问中断开着没有 | 操 | ● | ● | ● | ● |
-| [`register_irq_entry`](kernel-interface-semantics.md#r-ifs.irq-entry) | 登记中断入口 | 操 | ● | ● | ● | ● |
-| [`wait_for_interrupt`](kernel-interface-semantics.md#r-ifs.wait) | 停机等中断 | 操 | ● | ● | ● | ● |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`time_now`](kernel-interface-semantics.md#r-ifs.time) | 读虚拟时间 | ● | ● | ● | ● |
+| [`timer_set`](kernel-interface-semantics.md#r-ifs.timer) | 设本 CPU 的定时器 | ● | ● | ● | ● |
+| [`ipi_send`](kernel-interface-semantics.md#r-ifs.ipi) | 发核间中断 | ● | ● |  | ● |
+| [`irq_line_set_masked`](kernel-interface-semantics.md#r-ifs.irq-line) | 屏蔽、放开一条线 | ● | ● | ● |  |
+| [`irq_line_ack`](kernel-interface-semantics.md#r-ifs.irq-line) | 应答一条线 | ● | ● | ● |  |
+| [`irq_enable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 开本 CPU 的中断 | ● | ● | ● | ● |
+| [`irq_disable`](kernel-interface-semantics.md#r-ifs.irq-entry) | 关本 CPU 的中断 | ● | ● | ● | ● |
+| [`irq_is_enabled`](kernel-interface-semantics.md#r-ifs.irq-entry) | 问中断开着没有 | ● | ● | ● | ● |
+| [`register_irq_entry`](kernel-interface-semantics.md#r-ifs.irq-entry) | 登记中断入口 | ● | ● | ● | ● |
+| [`wait_for_interrupt`](kernel-interface-semantics.md#r-ifs.wait) | 停机等中断 | ● | ● | ● | ● |
 
 ### CPU 与上下文切换
 r[iface.primitives.cpu]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`current_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 号 | 操 | ● | ● | ● | ● |
-| [`start_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 启动一个 CPU | 操 | ● | ● |  | ● |
-| [`cpu_stop`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 永久停下 | 操 | ● | ● |  |  |
-| [`context_create`](kernel-interface-semantics.md#r-ifs.context) | 新建内核执行上下文 | 声 | ● | ● |  | ● |
-| [`context_switch`](kernel-interface-semantics.md#r-ifs.context) | 切到另一个上下文 | 操 | ● | ● |  | ● |
-| [`jump`](kernel-interface-semantics.md#r-ifs.jump) | 从保存的程序位置继续 | 操 | ● |  |  | ● |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`current_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 号 | ● | ● | ● | ● |
+| [`start_cpu`](kernel-interface-semantics.md#r-ifs.cpu) | 启动一个 CPU | ● | ● |  | ● |
+| [`cpu_stop`](kernel-interface-semantics.md#r-ifs.cpu) | 本 CPU 永久停下 | ● | ● |  |  |
+| [`context_create`](kernel-interface-semantics.md#r-ifs.context) | 新建内核执行上下文 | ● | ● |  | ● |
+| [`context_switch`](kernel-interface-semantics.md#r-ifs.context) | 切到另一个上下文 | ● | ● |  | ● |
+| [`jump`](kernel-interface-semantics.md#r-ifs.jump) | 从保存的程序位置继续 | ● |  |  | ● |
 
 ### 关机
 r[iface.primitives.boot]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`power_off`](kernel-interface-semantics.md#r-ifs.power-off) | 关机并给出退出码 | 操 | ● | ● | ● | ● |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`power_off`](kernel-interface-semantics.md#r-ifs.power-off) | 关机并给出退出码 | ● | ● | ● | ● |
 
 ### DMA
 r[iface.primitives.dma]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`dma_map`](kernel-interface-semantics.md#r-ifs.dma) | 把内存交给设备 | 声 | ● | ● | ● |  |
-| [`dma_unmap`](kernel-interface-semantics.md#r-ifs.dma) | 把内存从设备收回 | 声 | ● | ● | ● |  |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`dma_map`](kernel-interface-semantics.md#r-ifs.dma) | 把内存交给设备 | ● | ● | ● |  |
+| [`dma_unmap`](kernel-interface-semantics.md#r-ifs.dma) | 把内存从设备收回 | ● | ● | ● |  |
 
 ### 内存记账
 r[iface.primitives.memory]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`alloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页分配器交出页帧 | 声 | ● | ● |  |  |
-| [`dealloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页帧归还 | 声 | ● | ● |  |  |
-| [`pool_born`](kernel-interface-semantics.md#r-ifs.memory.block) | 这段内存成为一个 Rust 分配（块），页帧可以不连续 | 声 | ● | ● |  |  |
-| [`pool_died`](kernel-interface-semantics.md#r-ifs.memory.block) | 块归还，可以只还一部分 | 声 | ● | ● |  |  |
-| [`object_born`](kernel-interface-semantics.md#r-ifs.memory.object) | 分配器交出一个对象 | 声 | ● | ● | ● | ● |
-| [`object_died`](kernel-interface-semantics.md#r-ifs.memory.object) | 对象归还，布局不符就报错 | 声 | ● | ● | ● | ● |
-| [`object_realloc_begin`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象开始扩缩 | 声 |  |  |  | ● |
-| [`object_realloc_end`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象扩缩完成 | 声 |  |  |  | ● |
-| [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section) | 整段拷贝每 CPU 变量所在的链接段 | 声 | ● |  |  |  |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`alloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页分配器交出页帧 | ● | ● |  |  |
+| [`dealloc_pages`](kernel-interface-semantics.md#r-ifs.memory.pages) | 页帧归还 | ● | ● |  |  |
+| [`pool_born`](kernel-interface-semantics.md#r-ifs.memory.block) | 这段内存成为一个 Rust 分配（块），页帧可以不连续 | ● | ● |  |  |
+| [`pool_died`](kernel-interface-semantics.md#r-ifs.memory.block) | 块归还，可以只还一部分 | ● | ● |  |  |
+| [`object_born`](kernel-interface-semantics.md#r-ifs.memory.object) | 分配器交出一个对象 | ● | ● | ● | ● |
+| [`object_died`](kernel-interface-semantics.md#r-ifs.memory.object) | 对象归还，布局不符就报错 | ● | ● | ● | ● |
+| [`object_realloc_begin`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象开始扩缩 |  |  |  | ● |
+| [`object_realloc_end`](kernel-interface-semantics.md#r-ifs.memory.realloc) | 对象扩缩完成 |  |  |  | ● |
+| [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section) | 整段拷贝每 CPU 变量所在的链接段 | ● |  |  |  |
 
 ### 页表与快表
 r[iface.primitives.page-table]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`set_root_page_table`](kernel-interface-semantics.md#r-ifs.page-table.root) | 切换地址空间 | 操 | ● | ● |  |  |
-| [`tlb_flush_addr`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷快表里的一页 | 操 | ● | ● |  |  |
-| [`tlb_flush_all`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷整个快表 | 操 | ● | ● |  |  |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`set_root_page_table`](kernel-interface-semantics.md#r-ifs.page-table.root) | 切换地址空间 | ● | ● |  |  |
+| [`tlb_flush_addr`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷快表里的一页 | ● | ● |  |  |
+| [`tlb_flush_all`](kernel-interface-semantics.md#r-ifs.page-table.tlb) | 冲刷整个快表 | ● | ● |  |  |
 
 ### 整块拷贝与可缺页访问
 r[iface.primitives.bulk]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`copy`](kernel-interface-semantics.md#r-ifs.bulk) | 整块拷贝，可缺页 | 操 | ● | ● |  |  |
-| [`atomic_load_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子读，可缺页 | 操 | ● | ● |  |  |
-| [`atomic_cmpxchg_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子比较交换，可缺页 | 操 | ● | ● |  |  |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`copy`](kernel-interface-semantics.md#r-ifs.bulk) | 整块拷贝，可缺页 | ● | ● |  |  |
+| [`atomic_load_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子读，可缺页 | ● | ● |  |  |
+| [`atomic_cmpxchg_u32`](kernel-interface-semantics.md#r-ifs.bulk) | 原子比较交换，可缺页 | ● | ● |  |  |
 
 ### 用户程序
 r[iface.primitives.user]
 
-| 原语 | 做什么 | 类 | A | D | T | B |
-|---|---|---|---|---|---|---|
-| [`user_step`](kernel-interface-semantics.md#r-ifs.user) | 进用户态，直到它下次需要内核 | 操 | ● | ● | ● |  |
+| 原语 | 做什么 | A | D | T | B |
+|---|---|---|---|---|---|
+| [`user_step`](kernel-interface-semantics.md#r-ifs.user) | 进用户态，直到它下次需要内核 | ● | ● | ● |  |
 
 ### 各内核共用的情况
 r[iface.primitives.sharing]
@@ -178,7 +182,7 @@ r[iface.primitives.sharing]
 - 原语的入口都在解释器的 `foreign_items.rs`，按组：[时间、定时器、核间中断和设备中断线][fi-time]、[关机][fi-output]、[中断总开关、停机和入口][fi-irq]、[用户程序][fi-user]、[CPU][fi-cpu]、[`jump`][fi-jump]、[上下文][fi-context]、[页帧][fi-pages]、[对象][fi-object]、[块][fi-pool]、[DMA][fi-dma]、[扩缩][fi-realloc]、[页表根与快表][fi-pt]、[链接段拷贝][fi-link-copy]、[整块操作][fi-bulk]。
 - 不经过原语的：[启动信息表][fi-boot]、[控制台寄存器][console-rs]。
 - 背后的实现：[块与对象][kernel-object]、[设备访问内存][dma-rs]、[中断源与设备中断线][irq-rs]、[用户程序][user-rs]、[机器描述][config]。
-- 各内核声明和调用原语的地方：[星绽][ast-arch]、[DragonOS][dos-arch]、[Tock][tock-arch]、[BlueOS][bos-arch] 和它的[分配器通知][bos-notify]。
+- 各内核声明和调用原语的地方：[星绽][ast-arch]、[DragonOS][dos-arch]、[Tock][tock-arch]、[BlueOS][bos-arch] 和它的[分配器钩子][bos-notify]。
 
 </details>
 
