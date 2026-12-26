@@ -13,6 +13,8 @@ KMiri 是基于 Miri 的 Rust 内核执行与检查环境：为选定的内核�
 
 ![KMiri 构建、分析与报告流程][kmiri-arch]
 
+图中的「Shims」包括 Miri 原有的 shim 和 KMiri 的原语。
+
 [kmiri-arch]: images/KMiri-arch.png
 
 构建阶段完成内核源代码适配、工具链适配和构建方式适配，生成供 KMiri 解释执行的 MIR。
@@ -26,13 +28,14 @@ r[overview.layers]
 
 从上往下看，一次运行由四部分组成：
 
-1. **接口**，内核交给 KMiri 的三样东西：
-   - 内核的 MIR，原样解释执行；
-   - Miri 原有的 shim，即由解释器直接实现的外部函数，例如内存拷贝和编译器内建函数；
-   - KMiri 的原语，由内核的移植层和它插在分配器、DMA 处的钩子发出。
+1. **执行的代码**，也就是内核的 MIR。它原样解释执行，其中有两种调用由解释器直接完成：
+   - Miri 原有的 shim：解释器代为实现的外部函数，例如 `memcpy`；
+   - KMiri 的原语：由内核的移植层和它插在分配器、DMA 处的钩子发出。
+
+   内核和 KMiri 之间的完整接口还包括机器描述、启动信息表和访问拦截，见[四个面](core-design/kernel-interface.md#r-iface.faces)。
 2. **扩展后的抽象机**。Miri 原来的机器有内存分配、指针来源、初始化状态、别名状态和线程。KMiri 在它外面加了物理内存、页表和快表、多个 CPU、中断和时间、内核自己切换的执行流。两者是同一台机器：一次访问先由新加的部分找到落在哪块内存，再由原来的部分判断合不合规则。
 3. **设备**，在机器的侧边。virtio-mmio 设备通过寄存器、中断线和 DMA 与机器来往，不是机器状态的一部分。
-4. **UB 检查**，在最下面。原有的检查（初始化、边界、别名、数据竞争等）照旧；新加的是机器规则的检查：页帧、地址翻译和 DMA。
+4. **UB 检查**，在最下面。原有的检查（初始化、边界、别名、数据竞争等）照旧；新加的是机器规则的检查（页帧、地址翻译和 DMA），以及分配器重复归还、切到已经不在的执行流这类检查。
 
 ## Rust 内核适配路线图
 
@@ -44,7 +47,7 @@ r[overview.kernel.roadmap]
 | --- | --- | --- |
 | 星绽（Asterinas，框架内核，编译目标 x86-64） | [OSDK 测试内核][init]创建任务并让出 CPU。[从核启动][ap]和[跨核 TLB 失效用例][shootdown]使用各自的栈和页表上下文。 | 单核初始化、SMP 测试和完整内核运行分别统计。 |
 | DragonOS（编译目标 x86-64） | [启动脚本与配置][dragon]从内核入口运行到 init，再由[用户程序](core-design/kernel-interface-semantics.md#r-ifs.user)关机。根文件系统可以是 initramfs 或 VirtIO 块设备，CPU 可以是一个或两个。 | 内核执行自己的系统调用路径，用户程序的机器指令不参与解释。 |
-| Tock（编译目标 RV64，微内核） | 两块 KMiri 板：[内核自测板][tock]，和按 Tock 自己的 QEMU CI 配置的[应用测试板][tock-ci]。没有页表。应用写成 Rust 函数或步骤文件，通过[架构层][tock-arch]进入内核，每次内存访问按内存保护表检查。 | 没有应用、也没有后续事件时，运行以 `all started CPUs are halted` 结束，这是内核自测板的正常结尾。检验应用路径需要在机器描述里写上对应的应用。 |
+| Tock（编译目标 RV64，微内核） | 两块 KMiri 板：[内核自测板][tock]，和按 Tock 自己的 QEMU CI 配置的[应用测试板][tock-ci]。没有页表。应用在这个版本里写成步骤文件（之后的版本也可以写成 [Rust 函数](core-design/kernel-interface-semantics.md#r-ifs.user.rust)），通过[架构层][tock-arch]进入内核，每次内存访问按内存保护表检查。 | 没有应用、也没有后续事件时，运行以 `all started CPUs are halted` 结束，这是内核自测板的正常结尾。检验应用路径需要加载对应的应用和它的步骤文件。 |
 | BlueOS（编译目标 RV64） | [GN 构建入口][blueos]使用内核自己的分配器和调度器。[机器配置][bos-config]有两个 CPU、没有设备，[架构层][bootstrap]启动从核并接入上下文切换。 | 逐项核对选中的内核测试、实际执行的核和终止原因。 |
 
 Rust for Linux 的[单测与 doctest](appendix/rust-for-linux.md)需要单独说明外部 C 代码的处理方式。Redox 的 [RMM 示例][redox]使用 `EmulateArch`。这两类模块路径不能证明整个内核已经在 KMiri 下启动。

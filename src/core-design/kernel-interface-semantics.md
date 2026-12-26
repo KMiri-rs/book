@@ -87,7 +87,7 @@ r[ifs.irq-entry]
 - KMiri 在被打断的上下文里调入口。进入时本 CPU 中断已关，返回时恢复为开。处理函数里自己开中断，就可能嵌套。
 - 同时有几个能投递时的次序：核间中断、定时器、设备线按线号从小到大。
 - 有中断该投递而入口还没登记：报用法错。
-- 投递时机：中断开着时，可以在任何两条语句之间投递。默认只在基本块开头投递，是为了省时间；`[irq] unit = "statement"` 时每条语句之前都可能投递；`[[irq.inject]]` 指定的程序点也精确到语句（见[时间与中断注入](#r-ifs.config.irq)）。
+- 投递时机：按机器的规则，中断开着时，任何两条语句之间都可能来中断。KMiri 默认只在基本块开头投递，是为了省时间；要每条语句之前都可能投递，写 `[irq] unit = "statement"`；`[[irq.inject]]` 指定的程序点也精确到语句（见[时间与中断注入](#r-ifs.config.irq)）。
 - 处理函数里可以 `context_switch` 走（中断返回时抢占）。
 - 入口是 panic 展开的尽头：处理函数自己内部的 `catch_unwind` 照常接得住；没人接时 `_Unwind_RaiseException` 返回 `END_OF_STACK`、什么都不展开，由内核自己的 panic 流程收尾，和真机上展开走到汇编入口就停一样。
 
@@ -423,7 +423,7 @@ r[ifs.user.rust]
 - **定点注入**：`[[irq.inject]]` 和 `[[smp.switch]]` 的函数名可以是用户程序里的函数。
 - **栈**在机器描述里用 `[[memory_map]]` 留出的物理内存顶端，每个进程、线程、处理函数各 64 KiB；留得不够时报错会说明。
 
-写程序不用直接碰这六条指令：总仓的 [`user-programs/`][user-programs] 有封装好的库，程序本身全是安全 Rust，同一份源码也能编成可执行文件在原生内核上跑。细节见解释器 [`kmiri_user_flow.rs`][user-flow-rs] 开头。
+写程序不用直接碰这六条指令：总仓的 [`user-programs/`][user-programs] 有封装好的库，程序本身全是安全 Rust，星绽和 DragonOS 的程序，同一份源码也能编成可执行文件在原生内核上跑。细节见解释器 [`kmiri_user_flow.rs`][user-flow-rs] 开头。
 
 ### 用户态里来中断
 r[ifs.user.irq]
