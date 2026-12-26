@@ -7,6 +7,7 @@ KMiri 是基于 Miri 的 Rust 内核执行与检查环境：为选定的内核�
 - [引言](./intro.md)
 - [系统总览](./overview.md)
 - [设计目标与原则](./goals-and-principles.md)
+- [支持范围](./support-scope.md)
 - [核心设计](./core-design.md)
 - [检查能力与错误模型](./checking-and-error-model.md)
 - [实现细节](./implementation.md)
