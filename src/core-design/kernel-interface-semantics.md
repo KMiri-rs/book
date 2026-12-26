@@ -2,7 +2,7 @@
 
 本章是[内核接口](kernel-interface.md)的细则：35 个原语各是什么意思、机器描述怎么写、报错怎么读、有哪些局限。写移植层时查这里；想先知道接口的总体样子和谁用了什么，看前一章。
 
-正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [313f646][kmiri] 的代码核对，四个内核的版本见前一章。
+正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [313f646][kmiri] 的代码核对，[时间与中断注入](#r-ifs.config.irq)一节按 [16ab81b][kmiri-16ab] 核对；四个内核的版本见前一章。
 
 ## 报错
 r[ifs.errors]
@@ -555,15 +555,14 @@ nanos_per_basic_block = 1        # 默认 1，至少 1
 unit = "basic_block"             # 下面三个计数按什么数："basic_block" 或 "statement"
 tick_interval_basic_blocks = 0   # 每隔这么多让定时器提前到期一次；0 关
 inject_at_basic_blocks = []      # 在这些计数处各来一次
-random_injection_rate = 0.0      # 每个单位的概率
-random_sources = ["timer", 5]    # 随机时从哪些来源里选；空表示 "timer"
+random_injection_rate = 0.0      # 每个单位让定时器提前到期的概率
 random_seed = 0
 list_points = []                 # 打印这些函数里到达过的程序点，用来挑注入点
 trace = false
 
 [[irq.inject]]                   # 在指定程序点来一次中断
-source = "timer"                 # "timer"（默认）、"ipi" 或线号
-mode = "raise"                   # raise 产生一次；hold 扣住真实的中断，到这一点再放
+source = "timer"                 # "timer"（默认）、"ipi" 或线号；后两种只能配 hold
+mode = "raise"                   # raise 让定时器到这一点提前到期；hold 扣住真实的中断，到这一点再放
 function = "…"                   # 函数名包含它；exact = true 时要完全相同
 within = "…"                     # 可选：调用栈上还要有这个函数
 block = 0
@@ -578,9 +577,9 @@ within = "…"                     # 可选，同上
 occurrence = 1                   # 内核第几次返回用户态
 ```
 
-- 「提前到期」是把虚拟时间拨到本 CPU 定时器的到期时刻，中断照常投递，内核读到的时钟和中断一致。定时器没开、中断关着时不起作用。副作用：时间走得快，测试自己写死的等待时限可能因此超时。
-- 什么时候算「到达」：先要求该 CPU 开着中断。`raise` 时，`timer` 要求定时器开着；线号要求目标是本 CPU、没屏蔽、不在处理中，当成这条线有效一次。`hold` 时，要求那种中断真的挂起。
-- `ipi` 只能 `hold`，不能凭空产生，`random_sources` 里也不能写：没人发过的核间中断真机上不会出现。
+- 「提前到期」是把虚拟时间拨到本 CPU 定时器的到期时刻，中断照常投递，内核读到的时钟和中断一致。定时器没开时不起作用。周期、固定计数和随机注入也作用于正在停机等中断的 CPU；中断关着时，它们照样把时间拨过去，中断挂起，等开中断后投递，只有处理函数关着中断运行时才作废。副作用：时间走得快，测试自己写死的等待时限可能因此超时。
+- 什么时候算「到达」：先要求该 CPU 开着中断。`raise` 时还要求定时器开着；`hold` 时，要求那种中断真的挂起。
+- **配置不能凭空产生中断，只能让定时器提前到期。** `source` 写 `"ipi"` 或线号时，必须同时写 `mode = "hold"`，否则启动时报错：没人发过的核间中断、设备没有发过的中断，真机上都不会出现。周期、固定计数和随机注入也都只作用于定时器。
 - `[irq]` 里不认识的键报错。
 
 ### 设备
@@ -627,7 +626,7 @@ r[ifs.limits]
 检查不到的，或和真机不同的：
 
 - **原生架构层不执行**。原生的中断控制器、定时器驱动和入口汇编里的 UB 查不到。
-- **中断**：核间中断不分类型、不分优先级；设备线没有优先级。设备线送到非 0 号 CPU 的路没有内核走过，只有解释器自测覆盖（见[设备中断线](#r-ifs.irq-line)）。设备状态在投递前被清掉时，KMiri 取消投递，走不到处理函数「空来一次」的情形（见[设备中断线](#r-ifs.irq-line)）。
+- **中断**：核间中断不分类型、不分优先级；设备线没有优先级。设备线固定送 0 号 CPU（见[设备中断线](#r-ifs.irq-line)）。设备状态在投递前被清掉时，KMiri 取消投递，走不到处理函数「空来一次」的情形（见[设备中断线](#r-ifs.irq-line)）。
 - **和 QEMU 的 RISC-V 机器不同**：驱动应答了线却不清设备状态时，KMiri 按 PLIC 规范反复进中断，QEMU 不会（见[设备中断线](#r-ifs.irq-line)）。这类内核在 QEMU 上能启动，在 KMiri 下可能卡在启动里；卡住是内核驱动没按规范做，不是 UB。
 - **时间**：没有墙上时钟；虚拟时间按基本块走，不反映真实快慢。
 - **裸页帧不查竞争和别名**。用户内存落在裸页帧上时，内核普通读写和用户写的真竞争会漏。
@@ -719,6 +718,7 @@ unsafe extern "Rust" {
 }
 ```
 
+[kmiri-16ab]: https://github.com/KMiri-rs/KMiri/tree/16ab81b53daf82e357d0c6cb0c60ae1f309f1e60
 [kmiri]: https://github.com/KMiri-rs/KMiri/tree/313f646461c6d992e05143a452096a3745f275af
 [user-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/kmiri_user.rs
 [user-flow-rs]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/src/shims/kmiri_user_flow.rs
