@@ -71,6 +71,8 @@ r[kernel-allocation.asterinas]
 
 Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在两个边界建模：
 
+这些通知都从[钩子](kernel-interface.md#r-iface.porting.hooks)发出。
+
 1. OSTD frame allocator 分配、释放物理页时，通过 `kern_miri_alloc_pages` / `kern_miri_dealloc_pages` 通知 KMiri。页帧起初为裸内存。交给 slab、页表等作为 Rust 分配时调用 `kern_miri_pool_born`，保留页帧原有的字节与初始化状态。块结束而页帧仍保留时，用 `kern_miri_pool_died` 交回裸页。
 2. OSTD 的 `GlobalAlloc::alloc` 从 slab 或 large-slot heap 拿到地址后，在交给调用方前调用 `kern_miri_object_born(ptr, layout.size(), layout.align())`。释放时在内存交回 heap allocator 前调用 `kern_miri_object_died(ptr, layout.size(), layout.align())`，布局和分配时不同就报错。
 
@@ -84,7 +86,7 @@ Asterinas 的 OSTD 有页分配器和 Rust 全局堆分配器，因此 KMiri 在
 
 r[kernel-allocation.dragonos]
 
-DragonOS 将分配出来的页帧立即作为 Rust 内存使用。移植层的包装函数 `pages_born` 先按物理地址和页数通知 `alloc_pages`，再用线性映射中的指针和字节数通知 `pool_born`；归还时 `pages_died` 按相反的次序通知。slab 在块内交付小对象，由全局分配器按布局通知 `object_born` 和 `object_died`。`vmalloc` 的虚拟连续区域可以跨越不连续的物理页帧，同样用 `pool_born` 和 `pool_died` 声明，KMiri 按页表找到各页帧。
+DragonOS 将分配出来的页帧立即作为 Rust 内存使用。页分配器调钩子 `frames_allocated`，移植层先按物理地址和页数通知 `alloc_pages`，再用线性映射中的指针和字节数通知 `pool_born`；归还时 `frames_freed` 按相反的次序通知。slab 在块内交付小对象，由全局分配器按布局通知 `object_born` 和 `object_died`。`vmalloc` 的虚拟连续区域可以跨越不连续的物理页帧，同样用 `pool_born` 和 `pool_died` 声明，KMiri 按页表找到各页帧。
 
 ### BlueOS：无 MMU 的 DRAM pool 加对象通知
 
@@ -92,9 +94,9 @@ r[kernel-allocation.blueos]
 
 BlueOS 的 KMiri 板设置 `page_table = false`，allocator 管理的 DRAM 区间在 `kmiri.toml` 中声明为 `[[pool]]`。BlueOS 的 buddy/slab allocator 继续按自己的规则分配地址，KMiri 不替 allocator 做地址选择。
 
-在 `#[cfg(miri)]` 下，BlueOS allocator 通过 `allocator/notify.rs` 在实际分配器边界调用 KMiri：
+BlueOS allocator 在分配器边界调用 `allocator/memory_hooks.rs` 里的[钩子](kernel-interface.md#r-iface.porting.hooks)。在 KMiri 板上，移植层把它们换成下面的原语：
 
-| allocator 操作 | 通知方式 |
+| allocator 操作 | 移植层调的原语 |
 | --- | --- |
 | 分配成功 | `object_born(ptr, size, align)` |
 | 释放前 | `object_died(ptr, size, align)`；C 接口的 `free`、`free_align` 不知道原来的大小，两个都填「不知道」 |
@@ -110,7 +112,7 @@ r[kernel-allocation.tock]
 
 Tock 有两块 KMiri 板，内存的写法相同：`page_table = false`，`[[kalloc]]` 为应用镜像区和设备寄存器窗口提供固定地址的分配（驱动持有指向寄存器窗口的引用，所以那里要有分配；对寄存器的读写仍然交给设备）。`_sappmem.._eappmem` 则是 `[[pool]]` 声明的 `AppMem`。加载应用后，内核从中划出进程内存。
 
-`ProcessStandard` 从进程内存顶端划出 grant 指针表、upcall 队列、进程结构和各个 grant。它通过 `object_notify::born` 取得各对象的指针，回收 grant 时用 `object_notify::died` 结束对应分配。不装应用时走不到这些路径。
+`ProcessStandard` 从进程内存顶端划出 grant 指针表、upcall 队列、进程结构和各个 grant。它通过钩子 `object_allocated` 取得各对象的指针，回收 grant 时用 `object_freed` 结束对应分配。不装应用时走不到这些路径。
 
 ## 总结
 
@@ -133,21 +135,21 @@ r[kernel-allocation.sources]
 
 - 解释器的[对象生命周期][object]和[物理页状态][phys]。
 - 星绽的[页帧分配][frames]、[slab][slab]和[全局堆][heap]。
-- DragonOS 的[分配器通知][notify]、[页分配器][buddy]、[全局分配器][dos-heap]和[虚拟连续分配][vmap]。
-- BlueOS 的[池配置][pool]和[分配器通知封装][blueos]。
-- Tock 的[板级配置][board]、[进程内存分配][process]和[对象通知][tock]。
+- DragonOS 的[钩子的实现][notify]、[页分配器][buddy]、[全局分配器][dos-heap]和[虚拟连续分配][vmap]。
+- BlueOS 的[池配置][pool]和[分配器的钩子][blueos]。
+- Tock 的[板级配置][board]、[进程内存分配][process]和[钩子][tock]。
 
 [object]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/alloc_addresses/kernel_object.rs
 [phys]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/physical_mem.rs
-[frames]: https://github.com/KMiri-rs/asterinas/blob/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/mm/frame/allocator.rs
-[slab]: https://github.com/KMiri-rs/asterinas/blob/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/mm/heap/slab.rs
-[heap]: https://github.com/KMiri-rs/asterinas/blob/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/mm/heap/mod.rs
-[notify]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/arch/kmiri/primitives.rs
-[vmap]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/mm/vmalloc.rs
+[frames]: https://github.com/KMiri-rs/asterinas/blob/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/mm/frame/allocator.rs
+[slab]: https://github.com/KMiri-rs/asterinas/blob/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/mm/heap/slab.rs
+[heap]: https://github.com/KMiri-rs/asterinas/blob/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/mm/heap/mod.rs
+[notify]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/arch/kmiri/memory_hooks.rs
+[vmap]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/mm/vmalloc.rs
 [pool]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/kmiri.toml
-[blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/kernel/kernel/src/allocator/notify.rs
-[board]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/boards/configurations/kmiri/kmiri-test-ci/kmiri.toml
-[process]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/kernel/src/process_standard.rs
-[tock]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/kernel/src/object_notify.rs
-[buddy]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/mm/allocator/buddy.rs
-[dos-heap]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/mm/allocator/kernel_allocator.rs
+[blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa/kernel/kernel/src/allocator/memory_hooks.rs
+[board]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/boards/configurations/kmiri/kmiri-test-ci/kmiri.toml
+[process]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/kernel/src/process_standard.rs
+[tock]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/kernel/src/memory_hooks.rs
+[buddy]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/mm/allocator/buddy.rs
+[dos-heap]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/mm/allocator/kernel_allocator.rs
