@@ -80,5 +80,24 @@ r[checks.triage]
 
 先看标题，区分 UB、违反机器规则、不支持、原语用法错和内核自己的 panic。保留第一条诊断、调用栈、涉及的地址和分配、执行的 CPU。然后沿调用栈往回查：是内核的代码、移植层的参数，还是机器描述写错了。复现需要的参数和日志见[运行与调试](running-and-debugging.md)。
 
+### 不要只为了让报告消失而改代码
+r[checks.triage.patch]
+
+判定是误报，也要写清为什么；判定是真的，也要确认补丁改对了地方。下面三次都是照着检查工具的报告改代码，改完反而坏了：
+
+| 时间 | 工具报了什么 | 怎么改的 | 结果 |
+|---|---|---|---|
+| 2006–2008，Debian 的 OpenSSL | Valgrind、Purify 报随机数代码用了未初始化的数据。读取确实发生了，不算误报，但其中一处本来无害 | 把两处一模一样的语句都注释掉。[一处可以删，另一处是在加入真正的随机来源][debian-363516] | 生成的密钥可以被猜出来（CVE-2008-0166，[DSA-1571][dsa-1571]） |
+| 2021–2022，Linux 的 QAT 加密驱动 | smatch 报 DMA 映射的对象太小，8 字节对 64 字节 | [把映射长度改成 8 字节][qat-patch] | 映射 8 字节、解除 64 字节，自检时内核告警。[撤销时写明][qat-revert]原来的代码是对的 |
+| 2018，Linux 的 macsec 驱动 | 静态检查器的一条警告；补丁作者据此认为出错路径少放了一次引用 | [加了一次释放][macsec-patch] | 引用其实在别处已经释放，变成多放一次。[作者自己撤销][macsec-revert]，说明是看错了代码 |
+
+三次的共同点是：补丁让报告消失了，但没有弄清那行代码原来在做什么。对 KMiri 的报告，至少做两件事：说出它违反了哪条规则、是哪两处代码造成的；改完之后，用同一个触发程序和内核自己的测试各跑一遍。
+
+[debian-363516]: https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=363516
+[dsa-1571]: https://lists.debian.org/debian-security-announce/2008/msg00152.html
+[qat-patch]: https://github.com/torvalds/linux/commit/e48767c17718067ba21fb2ef461779ec2506f845
+[qat-revert]: https://github.com/torvalds/linux/commit/9c5f21b198d259bfe1191b1fedf08e2eab15b33b
+[macsec-patch]: https://github.com/torvalds/linux/commit/5dcd8400884cc4a043a6d4617e042489e5d566a9
+[macsec-revert]: https://github.com/torvalds/linux/commit/bd28899dd34f9283c567f7eeb31bb546f10820b5
 [kmiri]: https://github.com/KMiri-rs/KMiri/tree/ab743c1f503394bb6fb6aa5d420d9965078e918f
 [reference-ub]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
