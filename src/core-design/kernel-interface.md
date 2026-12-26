@@ -2,7 +2,7 @@
 
 本章讲一个内核怎样接入 KMiri：解释器向内核提供哪些东西，内核为此允许改哪些地方，四个内核各用了什么。每个原语的准确语义、机器描述的写法和报错的读法在[下一章](kernel-interface-semantics.md)。
 
-所有数字和「谁在用」都按这些版本核对：KMiri [313f646][kmiri]，星绽 [82cb9e7][ast]，DragonOS [c8a99a8][dos]，Tock [a90f0ff][tock]，BlueOS [10a3355][bos]。
+所有数字和「谁在用」都按这些版本核对：KMiri [313f646][kmiri]，星绽 [9b048c7][ast]，DragonOS [a114daf][dos]，Tock [0b8e25c][tock]，BlueOS [69eec2e][bos]。
 
 用到的几个词：
 
@@ -57,7 +57,7 @@ r[iface.porting]
 
 1. **切换点**：选中移植层的那处 `cfg`；以及把上层内核里碰真实硬件的「如果是 x86-64」改成「x86-64 且不是 KMiri」，走内核给其它架构准备的分支。只改条件，不改代码。
 2. **移植层**：用原语实现内核自己的架构接口。里面不出现真实处理器的寄存器、指令、中断控制器，也不复用原生架构目录的源文件。
-3. **钩子**：插在内核自己的分配器边界，和 DMA 交出、收回的地方。原生构建下是空操作。
+3. **钩子**：内核自己的函数，集中在一个叫 `memory_hooks` 的模块里，在内核交出、收回内存的地方调用，包括分配器的边界和把内存交给设备的地方。名字只说内核做了什么，不提 KMiri 和它的原语；默认什么也不做，指针原样返回，由移植层换成调原语的实现（[有哪些，和一个例外](#r-iface.porting.hooks)）。换不换只在这个模块里用一处编译条件决定。
 
 另单列一类**测试入口胶水**（怎么枚举测试、怎么打印结果），不许改内核行为。三类之外的改动逐条写理由。
 
@@ -66,14 +66,36 @@ r[iface.porting]
 - [`tool/port-neutral.py`][port-neutral] 查第 2 条：在移植层里找真实寄存器、指令、中断控制器、平台和架构的名字。上层内核强制要求的名字写进[例外表][port-neutral-toml]，每条写理由。
 - [`tool/port-audit.py`][port-audit] 查移植层之外：列出每一处 `cfg(miri)` 和类似条件并归类，碰到没有规则覆盖的位置就报出来。
 
-| 内核 | 移植层大小 | 真实硬件的名字 | 例外 | 移植层外的钩子 |
+| 内核 | 移植层大小 | 真实硬件的名字 | 例外 | 移植层外调用钩子的地方 |
 |---|---|---|---|---|
-| 星绽 | 32 个文件 2,908 行 | 0 | 15 | 15 |
-| DragonOS | 43 个文件 5,407 行 | 0 | 24 | 15 |
-| Tock | 24 个文件 2,739 行 | 0 | 0 | 4 |
-| BlueOS | 6 个文件 704 行 | 0 | 1 | 4 |
+| 星绽 | 33 个文件 2,948 行 | 0 | 15 | 19 |
+| DragonOS | 44 个文件 5,405 行 | 0 | 24 | 15 |
+| Tock | 27 个文件 2,854 行 | 0 | 0 | 10 |
+| BlueOS | 7 个文件 762 行 | 0 | 1 | 11 |
 
-星绽在移植层外还有一处直接调原语的地方不是钩子：每 CPU 变量段的整段拷贝，它替换了原生的 `memcpy`（理由见 [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section)）。
+前三个数由 `port-neutral.py` 数出，BlueOS 的移植层包括给第三方库 `semihosting` 的一个补丁。最后一列数的是源码里写着 `memory_hooks::` 的函数调用，不算钩子模块自己。四个内核在移植层外的代码里都不出现原语的名字。
+
+### 钩子
+r[iface.porting.hooks]
+
+| 钩子 | 什么时候调 | 移植层调的原语 | 谁在用 |
+|---|---|---|---|
+| `frames_allocated` | 页分配器交出页帧；星绽是在页帧的元数据槽被占用时 | `alloc_pages`；DragonOS 接着调 `pool_born` | 星绽、DragonOS |
+| `frames_freed` | 页帧收回之前 | `dealloc_pages`；DragonOS 先调 `pool_died` | 星绽、DragonOS |
+| `block_created` | 已经分到的一段内存，从此当成一整块 Rust 内存用，例如 slab、页表页、虚拟连续内存 | `pool_born` | 星绽、DragonOS |
+| `block_destroyed` | 这样的一段不再用 | `pool_died` | DragonOS |
+| `object_allocated` | 分配器选好地址之后、交给调用者之前；返回调用者该用的指针 | `object_born` | 四个 |
+| `object_freed` | 对象归还给分配器之前；返回分配器该用的指针 | `object_died` | 四个 |
+| `object_realloc_begin`、`object_realloc_end` | 分配器扩缩一个对象之前、之后，对象可能搬到新地址 | 同名的两个 | BlueOS |
+| `dma_mapped`、`dma_unmapped` | 把内存交给设备、从设备收回 | `dma_map`、`dma_unmap` | 星绽、DragonOS、Tock |
+
+星绽没有 `block_destroyed`：它的块随页帧一起结束。它另有三个自己的钩子：
+
+- `early_frames_allocated`：启动早期的分配器交出页帧。
+- `frame_metadata_ready`：全部页帧的元数据初始化完了。在这之前占用元数据槽的页帧，要么早期分配器已经交出过，要么本来就不可用，不能再报一次。
+- `copy_cpu_local_section`：给每个从核拷一份每 CPU 变量。只有它的默认实现要做事，就是原来那次 `memcpy`；移植层换成 [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section)。
+
+除了 `copy_cpu_local_section`，钩子只影响 KMiri 查得准不准，不影响内核怎么跑：漏调或错调，会造成误报或漏报，不会让内核分到别的地址。
 
 ## 原语总表
 r[iface.primitives]
@@ -182,15 +204,16 @@ r[iface.primitives.sharing]
 - 原语的入口都在解释器的 `foreign_items.rs`，按组：[时间、定时器、核间中断和设备中断线][fi-time]、[关机][fi-output]、[中断总开关、停机和入口][fi-irq]、[用户程序][fi-user]、[CPU][fi-cpu]、[`jump`][fi-jump]、[上下文][fi-context]、[页帧][fi-pages]、[对象][fi-object]、[块][fi-pool]、[DMA][fi-dma]、[扩缩][fi-realloc]、[页表根与快表][fi-pt]、[链接段拷贝][fi-link-copy]、[整块操作][fi-bulk]。
 - 不经过原语的：[启动信息表][fi-boot]、[控制台寄存器][console-rs]。
 - 背后的实现：[块与对象][kernel-object]、[设备访问内存][dma-rs]、[中断源与设备中断线][irq-rs]、[用户程序][user-rs]、[机器描述][config]。
-- 各内核声明和调用原语的地方：[星绽][ast-arch]、[DragonOS][dos-arch]、[Tock][tock-arch]、[BlueOS][bos-arch] 和它的[分配器钩子][bos-notify]。
+- 各内核声明和调用原语的地方：[星绽][ast-arch]、[DragonOS][dos-arch]、[Tock][tock-arch]、[BlueOS][bos-arch]。
+- 钩子的定义，和每个钩子什么时候调：[星绽][ast-hooks]、[DragonOS][dos-hooks]、[Tock][tock-hooks]、[BlueOS][bos-hooks]。
 
 </details>
 
 [kmiri]: https://github.com/KMiri-rs/KMiri/tree/313f646461c6d992e05143a452096a3745f275af
-[ast]: https://github.com/KMiri-rs/asterinas/tree/82cb9e795c6ebeb435c77d410a6896067de7afe4
-[dos]: https://github.com/KMiri-rs/DragonOS/tree/c8a99a8672de257f62671ee0f855b8ff2e4faeed
-[tock]: https://github.com/KMiri-rs/tock/tree/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066
-[bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/10a3355f1cb95420062996fab0cd151eab557e89
+[ast]: https://github.com/KMiri-rs/asterinas/tree/9b048c7aae5b2ebf70d1951f9a23945eb2beae07
+[dos]: https://github.com/KMiri-rs/DragonOS/tree/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f
+[tock]: https://github.com/KMiri-rs/tock/tree/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986
+[bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa
 [port-neutral]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.py
 [port-neutral-toml]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.toml
 [port-audit]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-audit.py
@@ -216,8 +239,11 @@ r[iface.primitives.sharing]
 [irq-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/irq.rs
 [user-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/kmiri_user.rs
 [config]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/mirch/config_toml.rs
-[ast-arch]: https://github.com/KMiri-rs/asterinas/tree/82cb9e795c6ebeb435c77d410a6896067de7afe4/ostd/src/arch/miri
-[dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/c8a99a8672de257f62671ee0f855b8ff2e4faeed/kernel/src/arch/kmiri/primitives.rs
-[tock-arch]: https://github.com/KMiri-rs/tock/blob/a90f0ff04f4e991c08ce1ff6c2061712cb2c5066/arch/kmiri/src/machine.rs
-[bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/kernel/kernel/src/arch/kmiri/mod.rs
-[bos-notify]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/10a3355f1cb95420062996fab0cd151eab557e89/kernel/kernel/src/allocator/notify.rs
+[ast-arch]: https://github.com/KMiri-rs/asterinas/tree/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/arch/miri
+[dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/arch/kmiri/primitives.rs
+[tock-arch]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/arch/kmiri/src/machine.rs
+[bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa/kernel/kernel/src/arch/kmiri/mod.rs
+[ast-hooks]: https://github.com/KMiri-rs/asterinas/blob/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/mm/memory_hooks.rs
+[dos-hooks]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/mm/memory_hooks.rs
+[tock-hooks]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/kernel/src/memory_hooks.rs
+[bos-hooks]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa/kernel/kernel/src/allocator/memory_hooks.rs
