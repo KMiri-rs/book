@@ -26,7 +26,7 @@ r[kernel-page-tables.interpretation]
 
 `[tlb]` 为每个 CPU 缓存符合页表规则的翻译。启动页表的特殊映射不缓存，用户程序的访问直接查页表。设置根本身不冲刷缓存，由移植层按需调用 `tlb_flush_addr` 或 `tlb_flush_all`。其他 CPU 可能仍持有旧翻译，内核需要完成对应的远端失效。
 
-使用过期表项仍会访问旧页帧。如果缓存后该帧已被回收，KMiri 报 UB，否则对该表项发出一次警告。模型不会主动淘汰表项。可对照[两个 CPU 上的独立缓存][per-cpu]和[旧页帧回收后的访问][freed]。
+使用过期表项仍会访问旧页帧。如果缓存后该帧已被回收，KMiri 报 `machine rule violation (translation)`，否则对该表项发出一次警告。模型不会主动淘汰表项。可对照[两个 CPU 上的独立缓存][per-cpu]和[旧页帧回收后的访问][freed]。
 
 ## 源代码
 

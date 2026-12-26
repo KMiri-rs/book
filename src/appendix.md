@@ -1,12 +1,12 @@
 # 附录
 
-## Shims API 完整清单
+## 原语清单
 
-[把当前所有 API 原型和语义约束放在这里，便于查阅。]
+全部 35 个原语和四个内核各用了哪些，见[原语总表](core-design/kernel-interface.md#r-iface.primitives)；函数签名见[签名](core-design/kernel-interface-semantics.md#r-ifs.signatures)；每个原语的准确语义见[接口语义](core-design/kernel-interface-semantics.md)。
 
 ## 配置项与默认值
 
-[地址、容量、对齐、开关项、实验性参数。]
+见[机器描述](core-design/kernel-interface-semantics.md#r-ifs.config)。
 
 ## 模拟器
 
@@ -84,9 +84,3 @@ r[emulator.arm]
 [Dynarmic]: https://github.com/lioncash/dynarmic
 [unidbg]: https://github.com/zhkl0228/unidbg
 
-
-## 参考资料
-
-* [README.md]
-* [KernMiri-Overview.md]
-* [相关论文/博客/issue/pr 链接]
