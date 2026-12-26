@@ -14,6 +14,7 @@
 - [多核并发检测](./smp/design.md)
 - [系统总览](./overview.md)
 - [设计目标与原则](./goals-and-principles.md)
+- [支持范围](./support-scope.md)
 - [核心设计](./core-design.md)
   - [内核接口](./core-design/kernel-interface.md)
     - [原语与机器描述的语义](./core-design/kernel-interface-semantics.md)
