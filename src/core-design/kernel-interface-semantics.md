@@ -594,7 +594,8 @@ r[ifs.config.snapshot]
 ```toml
 [snapshot]
 function = "kernel_main"   # 启动做完之后才走到的函数；星绽的测试内核，测试从 kernel_main 开始
-block = 0                  # 位置的写法和 [[smp.switch]] 相同，还有 exact、within、statement、occurrence；
+block = 0                  # 位置的写法和 [[smp.switch]] 相同，还有 exact、within、statement、occurrence
+                           # （第几次到达，默认 1，和中断开没开无关）；
                            # 或者只写 user = true：内核第一次返回用户态
 dir = "out"                # 每个分支的输出 out/<分支>.log，汇总 out/results.tsv
 jobs = 4                   # 最多同时跑几个分支，默认 1；母本自己不算，名额满了它就停下等
@@ -637,9 +638,9 @@ block = 1
 
 每条 `[[irq.inject]]` 到点时分出一个分支，分支里只有这一条；母本自己不在这些点注入，接着走，直到所有条目都分完（`hold` 时，它一路扣着那种中断）。没走到的条目，或者中断扣到 `max_hold_steps` 只好放行的条目，没有分支，`results.tsv` 里也没有这一行；母本输出里记 `action=not-reached`，不算失败。所有条目的 `mode` 要一样；`hold` 时 `source` 和 `max_hold_steps` 也要一样。总仓的 [`tool/irq-sweep.py`][irq-sweep] `--fork` 用的就是它：对一个函数里的每个程序点各试一次中断。
 
-- **重现某一个分支**：加一行 `only = "<分支>"`，不分叉，从头单独跑它。
-- **结果**：`results.tsv` 每个分支一行，依次是名字、退出码（或 `timeout`、`signal-N`）、用时毫秒、分叉时已执行的基本块数；最后一行 `base` 是母本。有分支不是 0，整个运行的退出码就不是 0。写法一里，母本没有走到位置也是错误。不写 `dir` 时，分支的输出在它结束后由母本打印。
-- `steps = N`：每 N 个基本块把走过的路记成一行哈希，结束时再记一行整个模拟内存的哈希，用来核对两次运行是否相同，平时不用写。
+- **重现某一个分支**：加一行 `only = "<分支>"`，不分叉，从头单独跑它，输出直接打印，不写 `results.tsv`。
+- **结果**：`results.tsv` 第一行是表头，然后每个分支一行，按结束的先后排，依次是名字、退出码（或 `timeout`、`signal-N`）、用时毫秒、分叉时已执行的基本块数；最后一行 `base` 是母本。有分支不是 0，整个运行的退出码就不是 0。写法一里，母本没有走到位置也是错误。不写 `dir` 时，分支的输出在它结束后由母本打印。
+- `steps = N`（要同时写 `dir`）：每 N 个基本块把走过的路记成一行哈希，写进 `<dir>/<分支>.steps`，结束时再记一行整个模拟内存的哈希，用来核对两次运行是否相同，平时不用写。
 - **限制**：只支持 Linux 主机；分支里不再分叉。会让各分支共用宿主机资源、或者让解释器多出线程的选项，同时写了就在启动时报错：`-Zmiri-disable-isolation`、`-Zmiri-native-lib`、`-Zmiri-many-seeds`、`-Zmiri-genmc`、`-Zmiri-measureme`、`-Zthreads` 大于 1、环境变量 `MIRI_TRACING`、调试器、`[[virtio_gpu]]` 的 `screendump`。
 
 ### 设备
