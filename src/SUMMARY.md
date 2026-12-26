@@ -28,6 +28,7 @@
   - [引导信息、控制台与关机](./core-design/kernel-boot-console.md)
 - [设计提案](./proposals.md)
   - [用户程序写成 Rust 函数](./proposals/user-programs.md)
+  - [快照：启动一次，分叉多次](./proposals/snapshot.md)
 - [检查能力与错误模型](./checking-and-error-model.md)
 - [实现细节](./implementation.md)
 - [运行与调试](./running-and-debugging.md)

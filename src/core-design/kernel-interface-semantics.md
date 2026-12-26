@@ -2,7 +2,7 @@
 
 本章是[内核接口](kernel-interface.md)的细则：35 个原语各是什么意思、机器描述怎么写、报错怎么读、有哪些局限。写移植层时查这里；想先知道接口的总体样子和谁用了什么，看前一章。
 
-正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [313f646][kmiri] 的代码核对，[时间与中断注入](#r-ifs.config.irq)一节按 [16ab81b][kmiri-16ab] 核对；四个内核的版本见前一章。
+正文省略原语的 `kern_miri_` 前缀，带前缀的完整签名在[最后](#r-ifs.signatures)。行为按 KMiri [313f646][kmiri] 的代码核对，[时间与中断注入](#r-ifs.config.irq)和[快照](#r-ifs.config.snapshot)两节按 [16ab81b][kmiri-16ab] 核对；四个内核的版本见前一章。
 
 ## 报错
 r[ifs.errors]
@@ -582,6 +582,67 @@ occurrence = 1                   # 内核第几次返回用户态
 - **配置不能凭空产生中断，只能让定时器提前到期。** `source` 写 `"ipi"` 或线号时，必须同时写 `mode = "hold"`，否则启动时报错：没人发过的核间中断、设备没有发过的中断，真机上都不会出现。周期、固定计数和随机注入也都只作用于定时器。
 - `[irq]` 里不认识的键报错。
 
+### 快照：启动一次，分出多次运行
+r[ifs.config.snapshot]
+
+启动内核占一次运行的大部分时间，很多次运行只有启动之后的部分不同。写上 `[snapshot]`，解释器走到指定位置就复制自己，每个**分支**从那里各跑各的；原来的那次运行叫**母本**。为什么这样做、省多少、位置怎么选，见[快照提案](../proposals/snapshot.md)。
+
+**分支走的每一步，和「从头单独跑、在同一位置换上同样设定」的运行相同**（在哪些内核和场景上核对过，见[提案](../proposals/snapshot.md#r-snapshot.design.equivalence)）。
+
+写法一：一个位置，若干分支。母本走到位置、分完就结束。
+
+```toml
+[snapshot]
+function = "kernel_main"   # 启动做完之后才走到的函数；星绽的测试内核，测试从 kernel_main 开始
+block = 0                  # 位置的写法和 [[smp.switch]] 相同，还有 exact、within、statement、occurrence
+                           # （第几次到达，默认 1，和中断开没开无关）；
+                           # 或者只写 user = true：内核第一次返回用户态
+dir = "out"                # 每个分支的输出 out/<分支>.log，汇总 out/results.tsv
+jobs = 4                   # 最多同时跑几个分支，默认 1；母本自己不算，名额满了它就停下等
+timeout_secs = 1200        # 单个分支的时限，可不写
+
+[[snapshot.branch]]
+name = "seed-1"
+smp_seed = 1               # 从这里起，换 CPU 的随机选择改用这个种子
+
+[[snapshot.branch]]
+name = "timer"
+[[snapshot.branch.inject]] # 从这里起多一条 [[irq.inject]]，写法相同，到达次数从分叉处开始数
+function = "do_work"
+block = 3
+```
+
+分支能换四样，都可以不写（什么都不换用作对照）：
+
+| 键 | 换什么 |
+|---|---|
+| `smp_seed` | 换 CPU 的随机种子；只有一个 CPU 时写了报错 |
+| `irq_seed` | 随机中断注入的种子；没有开随机注入时写了报错 |
+| `inject` | 多几条定点中断 |
+| `program` | 内核最先启动哪段[用户程序](#r-ifs.user.rust)。先把几段都用 `u_addr(…, usize::MAX)` 登记好，这里写名字的一部分，必须恰好对上一段。对不上，或者分支里内核一直没有启动它，都报错 |
+
+写法二：每个注入点一个分支。
+
+```toml
+[snapshot]
+each_inject = true
+dir = "out"
+
+[[irq.inject]]             # 分支 inject-0
+function = "f"
+block = 0
+[[irq.inject]]             # 分支 inject-1
+function = "f"
+block = 1
+```
+
+每条 `[[irq.inject]]` 到点时分出一个分支，分支里只有这一条；母本自己不在这些点注入，接着走，直到所有条目都分完（`hold` 时，它一路扣着那种中断）。没走到的条目，或者中断扣到 `max_hold_steps` 只好放行的条目，没有分支，`results.tsv` 里也没有这一行；母本输出里记 `action=not-reached`，不算失败。所有条目的 `mode` 要一样；`hold` 时 `source` 和 `max_hold_steps` 也要一样。总仓的 [`tool/irq-sweep.py`][irq-sweep] `--fork` 用的就是它：对一个函数里的每个程序点各试一次中断。
+
+- **重现某一个分支**：加一行 `only = "<分支>"`，不分叉，从头单独跑它，输出直接打印，不写 `results.tsv`。
+- **结果**：`results.tsv` 第一行是表头，然后每个分支一行，按结束的先后排，依次是名字、退出码（或 `timeout`、`signal-N`）、用时毫秒、分叉时已执行的基本块数；最后一行 `base` 是母本。有分支不是 0，整个运行的退出码就不是 0。写法一里，母本没有走到位置也是错误。不写 `dir` 时，分支的输出在它结束后由母本打印。
+- `steps = N`（要同时写 `dir`）：每 N 个基本块把走过的路记成一行哈希，写进 `<dir>/<分支>.steps`，结束时再记一行整个模拟内存的哈希，用来核对两次运行是否相同，平时不用写。
+- **限制**：只支持 Linux 主机；分支里不再分叉。会让各分支共用宿主机资源、或者让解释器多出线程的选项，同时写了就在启动时报错：`-Zmiri-disable-isolation`、`-Zmiri-native-lib`、`-Zmiri-many-seeds`、`-Zmiri-genmc`、`-Zmiri-measureme`、`-Zthreads` 大于 1、环境变量 `MIRI_TRACING`、调试器、`[[virtio_gpu]]` 的 `screendump`。
+
 ### 设备
 r[ifs.config.device]
 
@@ -718,6 +779,7 @@ unsafe extern "Rust" {
 }
 ```
 
+[irq-sweep]: https://github.com/TongmingLAIC/KMiri-rs/blob/ddc9aee94d5b20463d4bc2d22922a7ef75d5ba82/tool/irq-sweep.py
 [kmiri-16ab]: https://github.com/KMiri-rs/KMiri/tree/16ab81b53daf82e357d0c6cb0c60ae1f309f1e60
 [kmiri]: https://github.com/KMiri-rs/KMiri/tree/313f646461c6d992e05143a452096a3745f275af
 [user-rs]: https://github.com/KMiri-rs/KMiri/blob/313f646461c6d992e05143a452096a3745f275af/src/shims/kmiri_user.rs
