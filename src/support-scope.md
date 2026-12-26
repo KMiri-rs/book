@@ -24,7 +24,7 @@ r[scope.supported]
 | 架构层以外的 Rust 代码 | 原样解释执行，Miri 的检查全部适用 | 这是要查的对象 |
 | 内核自己管的内存 | 页帧、块、对象三层，各有开始和结束（[内存三层](core-design/kernel-interface-semantics.md#r-ifs.memory.layers)） | 决定访问是不是越界、释放后使用、读未初始化 |
 | 页表 | 一种四级格式，内核自己建表、改表（[格式](core-design/kernel-interface-semantics.md#r-ifs.page-table.format)） | 决定一个地址落在哪块内存 |
-| 快表（TLB） | 每个 CPU 一份，机器描述里写 `[tlb]` 才有。只用于内核的访问，用户程序的访问直接看页表 | 忘了冲刷时，访问会落到旧的页帧 |
+| 快表（TLB） | 每个 CPU 一份，机器描述里写 `[tlb]` 才有。用户程序的访问能不能成功直接看页表，落到哪个页帧仍经快表 | 忘了冲刷时，访问会落到旧的页帧 |
 | 任务切换 | 内核的调度器照常运行，只把切换栈的汇编换掉 | 决定接下来跑谁，以及谁先谁后 |
 | 多个 CPU | 随机交错，由种子决定，可以重放。随机切换只在基本块末尾；也可以指定切换点，精确到语句 | 数据竞争要在交错中才出现 |
 | 中断 | 定时器、核间中断、设备中断线。按机器的规则，中断开着时任何两条语句之间都可能来中断；默认只在基本块开头投递，是为了省时间，写 `unit = "statement"` 可以改成每条语句（[投递时机](core-design/kernel-interface-semantics.md#r-ifs.irq-entry)） | 处理函数会插进被打断的代码中间 |
@@ -40,7 +40,7 @@ r[scope.unsupported]
 
 - **不影响判定**：按[上面的两个问题](#r-scope.rule)，不需要。
 - **不算 UB**：Rust 的规则里它不是未定义行为。
-- **做不到**：它不是 MIR，解释器执行不了，里面的 UB 也就查不到。
+- **做不到**：它不是 MIR，解释器执行不了；或者 MIR 没有办法表达那种结果。
 - **没做**：按同一条标准应该有，现在没有。会造成漏报或跑不下去。
 
 | 内容 | 遇到时会怎样 | 原因 |
@@ -55,7 +55,7 @@ r[scope.unsupported]
 | 内核代码访问没有映射的地址 | 普通访问报错停下，不会变成缺页交给内核。访问用户内存要用[可缺页的原语](core-design/kernel-interface-semantics.md#r-ifs.bulk) | 做不到：MIR 的一次普通访问只有「成功」和「UB」两种结果，没有「失败了再接着」 |
 | 不可屏蔽中断、中断优先级 | 走不到 | 没做 |
 | 给设备看的内存屏障、缓存回写 | 设备总是看到最新内容，忘了写屏障或回写的错误会漏报 | 没做 |
-| 用户程序经过期的快表访问 | 用户程序的访问直接看页表。撤掉映射或收回写权限后忘了冲刷，会漏报 | 没做 |
+| 撤掉映射后，用户程序仍经过期的快表访问 | 用户程序的访问能不能成功，直接看页表。撤掉映射或收回写权限后忘了冲刷，会漏报 | 没做 |
 | IOMMU 自己的缓存 | 收回映射立即生效，忘了冲刷会漏报 | 没做 |
 | 禁止内核直接碰用户内存的开关（如 x86 的 SMAP） | 不拦 | 没做 |
 | 内核普通写入只读映射 | 不报。只有可缺页的原语和用户程序的访问才查可写位 | 没做 |
@@ -77,7 +77,7 @@ r[scope.kernels]
 
 没有用到的，都是因为内核或板子自己没有这项功能。逐条原语的对照见[原语总表](core-design/kernel-interface.md#r-iface.primitives)。
 
-DragonOS 和 BlueOS 的运行脚本默认关掉别名检查：打开时，内核在启动途中就报别名错误并停下，后面的测试跑不到（2026-12-22、23 实测）。两者都可以手动打开。所以这两个内核上的结果，默认不包含别名类的 UB。
+DragonOS 和 BlueOS 的运行脚本默认关掉别名检查，都可以手动打开。DragonOS 打开后，启动途中就报别名错误并停下，后面的测试跑不到。所以这两个内核上的结果，默认不包含别名类的 UB。
 
 ## 报了和没报，各说明什么
 r[scope.reading]
@@ -106,7 +106,7 @@ r[scope.reading]
 [tock]: https://github.com/KMiri-rs/tock/tree/869aa48d4c0c035ed8c75b0c5623877fc4dce153
 [bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/10a3355f1cb95420062996fab0cd151eab557e89
 [miri-readme]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/README.md?plain=1#L76-L79
-[miri-says]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/README.md?plain=1#L84-L88
+[miri-says]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/README.md?plain=1#L83-L87
 [not-ub]: https://doc.rust-lang.org/reference/behavior-not-considered-unsafe.html
 [ast-run]: https://github.com/TongmingLAIC/KMiri-rs/blob/06b8b2f0647f635fa5105b1406594a05e06dfb01/tool/full-test.sh#L276
 [dos-run]: https://github.com/KMiri-rs/DragonOS/blob/ebc7848074bb9fc16f7d73786361fc00c97be5e8/tools/kmiri/run.sh#L47
