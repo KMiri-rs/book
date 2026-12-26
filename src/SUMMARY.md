@@ -26,6 +26,8 @@
   - [MMIO、设备总线与 DMA](./core-design/kernel-mmio-dma.md)
   - [VirtIO 设备模拟](./core-design/kernel-virtio.md)
   - [引导信息、控制台与关机](./core-design/kernel-boot-console.md)
+- [设计提案](./proposals.md)
+  - [用户程序写成 Rust 函数](./proposals/user-programs.md)
 - [检查能力与错误模型](./checking-and-error-model.md)
 - [实现细节](./implementation.md)
 - [运行与调试](./running-and-debugging.md)
