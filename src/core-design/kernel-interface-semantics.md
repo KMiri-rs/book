@@ -587,16 +587,17 @@ r[ifs.config.snapshot]
 
 启动内核占一次运行的大部分时间，很多次运行只有启动之后的部分不同。写上 `[snapshot]`，解释器走到指定位置就复制自己，每个**分支**从那里各跑各的；原来的那次运行叫**母本**。为什么这样做、省多少、位置怎么选，见[快照提案](../proposals/snapshot.md)。
 
-**分支走的每一步，和「从头单独跑、在同一位置换上同样设定」的运行相同。**
+**分支走的每一步，和「从头单独跑、在同一位置换上同样设定」的运行相同**（在哪些内核和场景上核对过，见[提案](../proposals/snapshot.md#r-snapshot.design.equivalence)）。
 
 写法一：一个位置，若干分支。母本走到位置、分完就结束。
 
 ```toml
 [snapshot]
-function = "kernel_main"   # 位置的写法和 [[smp.switch]] 相同：function、exact、within、block、statement、occurrence
-block = 0                  # 或者只写 user = true：内核第一次返回用户态
+function = "kernel_main"   # 启动做完之后才走到的函数；星绽的测试内核，测试从 kernel_main 开始
+block = 0                  # 位置的写法和 [[smp.switch]] 相同，还有 exact、within、statement、occurrence；
+                           # 或者只写 user = true：内核第一次返回用户态
 dir = "out"                # 每个分支的输出 out/<分支>.log，汇总 out/results.tsv
-jobs = 4                   # 最多同时跑几个分支，默认 1
+jobs = 4                   # 最多同时跑几个分支，默认 1；母本自己不算，名额满了它就停下等
 timeout_secs = 1200        # 单个分支的时限，可不写
 
 [[snapshot.branch]]
@@ -617,7 +618,7 @@ block = 3
 | `smp_seed` | 换 CPU 的随机种子；只有一个 CPU 时写了报错 |
 | `irq_seed` | 随机中断注入的种子；没有开随机注入时写了报错 |
 | `inject` | 多几条定点中断 |
-| `program` | 跑哪段[用户程序](#r-ifs.user.rust)：用 `u_addr` 登记成 `usize::MAX`（内核最先启动的程序）的那些里，名字含这个字符串的一段。对不上恰好一段，或者分支里一直没有启动它，都报错 |
+| `program` | 内核最先启动哪段[用户程序](#r-ifs.user.rust)。先把几段都用 `u_addr(…, usize::MAX)` 登记好，这里写名字的一部分，必须恰好对上一段。对不上，或者分支里内核一直没有启动它，都报错 |
 
 写法二：每个注入点一个分支。
 
@@ -634,10 +635,10 @@ function = "f"
 block = 1
 ```
 
-每条 `[[irq.inject]]` 到点时分出一个分支，分支里只有这一条；母本不注入，接着走，直到所有条目都分完。没走到的条目，或者 `hold` 扣到 `max_hold_steps` 被放行的条目，母本输出里记 `action=not-reached`。所有条目的 `mode` 要一样；`hold` 时 `source` 和 `max_hold_steps` 也要一样。总仓的 [`tool/irq-sweep.py`][irq-sweep] `--fork` 用的就是它：对一个函数里的每个程序点各试一次中断。
+每条 `[[irq.inject]]` 到点时分出一个分支，分支里只有这一条；母本自己不在这些点注入，接着走，直到所有条目都分完（`hold` 时，它一路扣着那种中断）。没走到的条目，或者中断扣到 `max_hold_steps` 只好放行的条目，没有分支，`results.tsv` 里也没有这一行；母本输出里记 `action=not-reached`，不算失败。所有条目的 `mode` 要一样；`hold` 时 `source` 和 `max_hold_steps` 也要一样。总仓的 [`tool/irq-sweep.py`][irq-sweep] `--fork` 用的就是它：对一个函数里的每个程序点各试一次中断。
 
 - **重现某一个分支**：加一行 `only = "<分支>"`，不分叉，从头单独跑它。
-- **结果**：`results.tsv` 每个分支一行，依次是名字、退出码（或 `timeout`、`signal-N`）、用时毫秒、分叉时已执行的基本块数；最后一行 `base` 是母本。有分支不是 0，整个运行的退出码就不是 0。母本没有走到位置，也是错误。不写 `dir` 时，分支的输出在它结束后由母本打印。
+- **结果**：`results.tsv` 每个分支一行，依次是名字、退出码（或 `timeout`、`signal-N`）、用时毫秒、分叉时已执行的基本块数；最后一行 `base` 是母本。有分支不是 0，整个运行的退出码就不是 0。写法一里，母本没有走到位置也是错误。不写 `dir` 时，分支的输出在它结束后由母本打印。
 - `steps = N`：每 N 个基本块把走过的路记成一行哈希，结束时再记一行整个模拟内存的哈希，用来核对两次运行是否相同，平时不用写。
 - **限制**：只支持 Linux 主机；分支里不再分叉。会让各分支共用宿主机资源、或者让解释器多出线程的选项，同时写了就在启动时报错：`-Zmiri-disable-isolation`、`-Zmiri-native-lib`、`-Zmiri-many-seeds`、`-Zmiri-genmc`、`-Zmiri-measureme`、`-Zthreads` 大于 1、环境变量 `MIRI_TRACING`、调试器、`[[virtio_gpu]]` 的 `screendump`。
 
