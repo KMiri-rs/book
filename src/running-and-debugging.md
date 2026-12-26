@@ -50,7 +50,7 @@
 
 ## 如何读结果
 
-- 同时记录源码提交、目标、机器描述、用户程序的步骤文件和实际参数。上述星绽命令启用 Tree Borrows，DragonOS 和 BlueOS 脚本默认传入 `-Zmiri-disable-stacked-borrows`，借用检查覆盖不同。区分内核断言失败、解释器 UB 报告、未建模操作与工具自身错误。
+- 同时记录源码提交、目标、机器描述、用户程序（源码或步骤文件）和实际参数。上述星绽命令启用 Tree Borrows，DragonOS 和 BlueOS 脚本默认传入 `-Zmiri-disable-stacked-borrows`，借用检查覆盖不同。区分内核断言失败、解释器 UB 报告、未建模操作与工具自身错误。
 - 重放并发问题时分别记录 Miri 种子、`[smp]` 的 CPU 数量、seed 和 switch_rate，以及 `[irq]` 的 random_seed、计数单位和注入点。`[irq]` 下启用 `trace = true` 可检查登记与投递，`list_points` 可列出候选程序点，各项含义见[时间与中断注入](core-design/kernel-interface-semantics.md#r-ifs.config.irq)。
 - 无法进入内核时先检查 target、sysroot 和 `-Zkmiri-toml` 的绝对路径。裸机 `#![no_main]` 的入口解析见 [entry_fn][entry]。核对导出的 `miri_start` 是否为安全 Rust ABI，并检查固定符号与链接段是否匹配本次原生镜像。
 

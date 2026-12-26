@@ -68,6 +68,8 @@ r[roadmap.task]
 
 r[roadmap.syscall-trace-replay]
 
+2026-12-23 起，用户程序可以直接写成 Rust 函数，下面说不在范围内的「用户态共享内存同步」也能写了，见[用户程序怎么写](core-design/kernel-interface-semantics.md#r-ifs.user.rust)。以下是步骤文件写法当时的记录。
+
 不解释执行用户态指令，由 KMiri 模拟用户程序发出的系统调用序列：一份步骤文件逐步写明系统调用、用户内存读写和“在用户态运行一段时间”，参数可以引用本次运行里内核返回的值，所以内核走的是真实的路径；用户态运行期间到来的中断会从用户态进入内核。星绽、DragonOS 和 Tock 三个内核用同一种格式；Tock 原先的录制 QEMU 运行再重放的做法已删除（2026-12-15）。原语 `user_step` 的准确语义见[用户程序](core-design/kernel-interface-semantics.md#r-ifs.user)。
 
 用户程序是 KMiri 配置指向的一个单独的步骤文件（`[user] program = "..."`，内容是 `[[step]]` 表）；写在配置里的 `[[user.step]]` 仍然可用（2026-12-16）。考察过 syzkaller 的程序格式：它把程序运行轨迹转成 syzkaller 程序的规则（`syz-trace2syz`）是给模糊测试选种子用的，会丢掉边界用例（例如故意传的坏指针被改成合法缓冲区、程序自己的 `mmap` 被删掉），而且 syzkaller 程序不能检查返回值，所以没有采用。
