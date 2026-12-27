@@ -47,4 +47,5 @@
   - [死锁](./appendix/deadlock.md)
   - [Rust for Linux 测试](./appendix/rust-for-linux.md)
   - [ArceOS 的 KMiri 适配](./appendix/arceos.md)
+  - [StarryOS 的 KMiri 适配](./appendix/starryos.md)
   - [推文](./blogpost/announcement.md)
