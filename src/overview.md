@@ -30,7 +30,7 @@ r[overview.layers]
 
 1. **执行的代码**，也就是内核的 MIR。它原样解释执行，其中有两种调用由解释器直接完成：
    - Miri 原有的 shim：解释器代为实现的外部函数，例如 `memcpy`；
-   - KMiri 的原语：由内核的移植层发出；移植层以外的代码只调内核自己的[钩子](core-design/kernel-interface.md#r-iface.porting.hooks)，主要在分配器和 DMA 的边界，钩子由移植层实现。
+   - KMiri 的原语：由内核的移植层发出；移植层以外的代码只调内核自己的[钩子](core-design/kernel-interface.md#r-iface.porting.hooks)，主要在分配器和 DMA 的边界，钩子由移植层实现。例外是星绽给新页清零的两处，直接调移植层的清零函数（[移植层外换了实现的四处](core-design/kernel-interface.md#r-iface.porting.other)）。
 
    内核和 KMiri 之间的完整接口还包括机器描述、启动信息表和访问拦截，见[四个面](core-design/kernel-interface.md#r-iface.faces)。
 2. **扩展后的抽象机**。Miri 原来的机器有内存分配、指针来源、初始化状态、别名状态和线程。KMiri 在它外面加了物理内存、页表和快表、多个 CPU、中断和时间、内核自己切换的执行流。两者是同一台机器：一次访问先由新加的部分找到落在哪块内存，再由原来的部分判断合不合规则。

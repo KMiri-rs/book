@@ -59,7 +59,7 @@ r[iface.porting]
 2. **移植层**：用原语实现内核自己的架构接口。里面不出现真实处理器的寄存器、指令、中断控制器，也不复用原生架构目录的源文件。
 3. **钩子**：内核自己的函数，集中在一个叫 `memory_hooks` 的模块里，在内核交出、收回内存的地方调用，包括分配器的边界和把内存交给设备的地方。名字只说内核做了什么，不提 KMiri 和它的原语；默认什么也不做，指针原样返回，由移植层换成调原语的实现（[有哪些，和一个例外](#r-iface.porting.hooks)）。换不换只在这个模块里用一处编译条件决定。
 
-另单列一类**测试入口胶水**（怎么枚举测试、怎么打印结果），不许改内核行为。三类之外的改动逐条写理由。
+另单列一类**测试入口胶水**（怎么枚举测试、怎么打印结果），不许改内核行为。三类之外的改动逐条写理由，现在在 KMiri 下换了实现的有[四处](#r-iface.porting.other)。
 
 两个工具检查这条规范，不合规就以失败退出：
 
@@ -96,6 +96,20 @@ r[iface.porting.hooks]
 - `copy_cpu_local_section`：给每个从核拷一份每 CPU 变量。只有它的默认实现要做事，就是原来那次 `memcpy`；移植层换成 [`link_section_copy`](kernel-interface-semantics.md#r-ifs.memory.link-section)。
 
 除了 `copy_cpu_local_section`，钩子只影响 KMiri 查得准不准，不影响内核怎么跑：漏调或错调，会造成误报或漏报，不会让内核分到别的地址。
+
+### 不是钩子的改动
+r[iface.porting.other]
+
+移植层外还有四处代码在 KMiri 下换了实现，既不是切换点，也不是钩子：
+
+| 内核 | 在哪 | KMiri 下怎么做 | 为什么 |
+|---|---|---|---|
+| 星绽 | 页分配器交出要求清零的页（[`frame/allocator.rs`][ast-zero]，单页、多页各一处） | 不用 `write_bytes`，改调移植层里的清零函数，它用 `copy` 原语整页写 | 刚交出的页还是[裸内存](kernel-interface-semantics.md#r-ifs.memory)，普通的 Rust 写碰不了，只能用这个原语。结果一样 |
+| DragonOS | 内核栈的大小（[`kstack.rs`][dos-stack]） | 128 KiB，原生是 32 KiB | 解释执行没有内联，每个局部变量各占一块，32 KiB 在启动时就溢出。所以按原生大小才会发生的栈溢出查不到 |
+| DragonOS | 静态分支（[`static-keys`][dos-key]） | 直接读开关的值决定走哪边 | 原生靠改写机器指令，KMiri 没有机器码可改。改写指令的代码因此查不到 |
+| Tock | 设备寄存器的指针（[`static_ref.rs`][tock-ref]） | 运行时用同一个地址重新取一次指针 | 地址在 `const` 里写成整数，得到的指针没有来源，解释器不能直接用它访问 |
+
+`port-audit.py` 会把这几处逐条列出来。修内核自己的 bug、适配较新的编译器，也会改到移植层外的代码，原生构建同样生效，不算在这里。
 
 ## 原语总表
 r[iface.primitives]
@@ -214,6 +228,10 @@ r[iface.primitives.sharing]
 [dos]: https://github.com/KMiri-rs/DragonOS/tree/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f
 [tock]: https://github.com/KMiri-rs/tock/tree/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986
 [bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa
+[ast-zero]: https://github.com/KMiri-rs/asterinas/blob/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/mm/frame/allocator.rs#L61-L70
+[dos-stack]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/process/kstack.rs#L197-L209
+[dos-key]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/crates/static-keys/src/lib.rs#L542-L559
+[tock-ref]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/kernel/src/utilities/static_ref.rs#L61-L75
 [port-neutral]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.py
 [port-neutral-toml]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-neutral.toml
 [port-audit]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/tool/port-audit.py
