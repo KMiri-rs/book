@@ -587,7 +587,7 @@ r[ifs.config.snapshot]
 
 启动内核占一次运行的大部分时间，很多次运行只有启动之后的部分不同。写上 `[snapshot]`，解释器走到指定位置就复制自己，每个**分支**从那里各跑各的；原来的那次运行叫**母本**。为什么这样做、省多少、位置怎么选，见[快照提案](../proposals/snapshot.md)。
 
-**分支走的每一步，和「从头单独跑、在同一位置换上同样设定」的运行相同**（在哪些内核和场景上核对过，见[提案](../proposals/snapshot.md#r-snapshot.design.equivalence)）。
+**和「从头单独跑、在同一位置换上同样设定」的运行相比，分支的控制流和时间逐步相同，结束时模拟物理内存相同**（怎么核对、在哪些内核和场景上核对过，见[提案](../proposals/snapshot.md#r-snapshot.design.equivalence)）。
 
 写法一：一个位置，若干分支。母本走到位置、分完就结束。
 
@@ -640,8 +640,8 @@ block = 1
 
 - **重现某一个分支**：加一行 `only = "<分支>"`，不分叉，从头单独跑它，输出直接打印，不写 `results.tsv`。
 - **结果**：`results.tsv` 第一行是表头，然后每个分支一行，按结束的先后排，依次是名字、退出码（或 `timeout`、`signal-N`）、用时毫秒、分叉时已执行的基本块数；最后一行 `base` 是母本。有分支不是 0，整个运行的退出码就不是 0。写法一里，母本没有走到位置也是错误。不写 `dir` 时，分支的输出在它结束后由母本打印。
-- `steps = N`（要同时写 `dir`）：每 N 个基本块把走过的路记成一行哈希，写进 `<dir>/<分支>.steps`，结束时再记一行整个模拟内存的哈希，用来核对两次运行是否相同，平时不用写。
-- **限制**：只支持 Linux 主机；分支里不再分叉。会让各分支共用宿主机资源、或者让解释器多出线程的选项，同时写了就在启动时报错：`-Zmiri-disable-isolation`、`-Zmiri-native-lib`、`-Zmiri-many-seeds`、`-Zmiri-genmc`、`-Zmiri-measureme`、`-Zthreads` 大于 1、环境变量 `MIRI_TRACING`、调试器、`[[virtio_gpu]]` 的 `screendump`。
+- `steps = N`（要同时写 `dir`）：每 N 个基本块把走过的路记成一行哈希，写进 `<dir>/<分支>.steps`，结束时再记一行模拟物理内存的哈希，用来核对两次运行的控制流、时间和最后的内存，平时不用写。哈希是累计的，隔 N 块记一行也不会漏掉中间的块；它不含数据值（[能证明什么](../proposals/snapshot.md#r-snapshot.design.equivalence)）。
+- **限制**：只支持 Linux 主机；分支里不再分叉。会让各分支共用宿主机资源、或者让解释器多出线程的选项，同时写了就在启动时报错：`-Zmiri-disable-isolation`、`-Zmiri-native-lib`、`-Zmiri-many-seeds`、`-Zmiri-genmc`、`-Zmiri-measureme`、`-Zthreads` 大于 1、环境变量 `MIRI_TRACING`、调试器、`[[virtio_gpu]]` 的 `screendump`。`-Zself-profile` 也属于这一类，但现在启动时不会拒绝，不要和快照一起用。
 
 ### 设备
 r[ifs.config.device]
