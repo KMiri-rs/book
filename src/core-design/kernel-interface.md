@@ -2,7 +2,7 @@
 
 本章讲一个内核怎样接入 KMiri：解释器向内核提供哪些东西，内核为此允许改哪些地方，四个内核各用了什么。每个原语的准确语义、机器描述的写法和报错的读法在[下一章](kernel-interface-semantics.md)。
 
-所有数字和「谁在用」都按这些版本核对：KMiri [313f646][kmiri]，星绽 [9b048c7][ast]，DragonOS [a114daf][dos]，Tock [0b8e25c][tock]，BlueOS [69eec2e][bos]。
+所有数字和「谁在用」都按这些版本核对：KMiri [313f646][kmiri]，星绽 [9b048c7][ast]，DragonOS [a114daf][dos]，Tock [0b8e25c][tock]，BlueOS [4fd6074][bos]。
 
 用到的几个词：
 
@@ -231,7 +231,7 @@ r[iface.primitives.sharing]
 [ast]: https://github.com/KMiri-rs/asterinas/tree/9b048c7aae5b2ebf70d1951f9a23945eb2beae07
 [dos]: https://github.com/KMiri-rs/DragonOS/tree/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f
 [tock]: https://github.com/KMiri-rs/tock/tree/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986
-[bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa
+[bos]: https://github.com/KMiri-rs/vivoblueos-kernel/tree/4fd60743fbd14f79e841c52117c9b0b4b6ee9def
 [ast-zero]: https://github.com/KMiri-rs/asterinas/blob/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/mm/frame/allocator.rs#L61-L70
 [dos-stack]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/process/kstack.rs#L197-L209
 [dos-key]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/crates/static-keys/src/lib.rs#L539-L581
@@ -264,8 +264,8 @@ r[iface.primitives.sharing]
 [ast-arch]: https://github.com/KMiri-rs/asterinas/tree/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/arch/miri
 [dos-arch]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/arch/kmiri/primitives.rs
 [tock-arch]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/arch/kmiri/src/machine.rs
-[bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa/kernel/kernel/src/arch/kmiri/mod.rs
+[bos-arch]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/4fd60743fbd14f79e841c52117c9b0b4b6ee9def/kernel/kernel/src/arch/kmiri/mod.rs
 [ast-hooks]: https://github.com/KMiri-rs/asterinas/blob/9b048c7aae5b2ebf70d1951f9a23945eb2beae07/ostd/src/mm/memory_hooks.rs
 [dos-hooks]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/mm/memory_hooks.rs
 [tock-hooks]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/kernel/src/memory_hooks.rs
-[bos-hooks]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa/kernel/kernel/src/allocator/memory_hooks.rs
+[bos-hooks]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/4fd60743fbd14f79e841c52117c9b0b4b6ee9def/kernel/kernel/src/allocator/memory_hooks.rs

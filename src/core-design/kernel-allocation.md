@@ -147,7 +147,7 @@ r[kernel-allocation.sources]
 [notify]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/arch/kmiri/memory_hooks.rs
 [vmap]: https://github.com/KMiri-rs/DragonOS/blob/a114dafd8ca2e0523d9cd966d8e97c3244c92e2f/kernel/src/mm/vmalloc.rs
 [pool]: https://github.com/TongmingLAIC/KMiri-rs/blob/1456ca127a4c0ed3be3ef86b8c0a5d7d0d9252d5/blueos/kmiri.toml
-[blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/69eec2e63c4cb8c7fbb4d1b629c0a25aaa85e9fa/kernel/kernel/src/allocator/memory_hooks.rs
+[blueos]: https://github.com/KMiri-rs/vivoblueos-kernel/blob/4fd60743fbd14f79e841c52117c9b0b4b6ee9def/kernel/kernel/src/allocator/memory_hooks.rs
 [board]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/boards/configurations/kmiri/kmiri-test-ci/kmiri.toml
 [process]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/kernel/src/process_standard.rs
 [tock]: https://github.com/KMiri-rs/tock/blob/0b8e25cb7e339c1603ef49d1a7488dbe0a0ab986/kernel/src/memory_hooks.rs
