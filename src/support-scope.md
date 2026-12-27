@@ -94,7 +94,7 @@ r[scope.reading]
 **没报，可能是因为：**
 
 - 出错的路径没有执行到，或者没有碰上那种交错、那个中断时机。一次运行只走一种，要换种子或指定位置再跑。
-- 出错的地方在移植层代替掉的汇编和驱动里。
+- 出错的地方在移植层代替掉的汇编和驱动里，或者在[少数换了实现的地方](core-design/kernel-interface.md#r-iface.porting.other)，例如 DragonOS 按原生大小才会发生的内核栈溢出。
 - 落在上一节标「没做」的几项里。
 - 记录得比真机宽松。见[语言级](checking-and-error-model.md#r-checks.language)一节末尾列的几条。
 
