@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| 状态 | 已实现。解释器 [#310][pr310]、[#311][pr311]、[#312][pr312]，程序和库在总仓 [#487][pr487]、[#488][pr488] |
+| 状态 | 已实现。解释器 [#310][pr310]、[#311][pr311]、[#312][pr312]，程序和库在总仓 [`user-programs/`][programs]，转写的核对见 [#488][pr488] |
 | 代码版本 | 解释器 [ab743c1][flow]，总仓 [06b8b2f][programs] |
 | 取代 | 用 TOML 写的步骤文件 |
 
@@ -220,19 +220,17 @@ r[uprog.validation]
 | 要确认的 | 怎么确认 | 结果 |
 |---|---|---|
 | 机制本身对 | 解释器自测 `user-flow-*`：fork、信号、不经系统调用返回的处理函数、中断、共享内存的线程、缺页，以及主要的几种程序错误 | [18 条][pr310]，另有[两条][pr311]，检查机器描述里的两个设置对用户程序也有效：指定在哪个函数来中断、在哪个函数换另一个 CPU 跑。全过 |
-| 已经接上 KMiri 的内核，不用为它再改通用代码 | 看接入时改了哪些文件 | 星绽只改构建工具（`osdk`），DragonOS 只改 `tools/kmiri`，Tock 只改 KMiri 的板子目录和依赖清单。最后一行改的两处是 Tock 自己的缺陷，不是为了接入用户程序 |
+| 已经接上 KMiri 的内核，不用为它再改通用代码 | 看接入时改了哪些文件 | 星绽只改构建工具（`osdk`），DragonOS 只改 `tools/kmiri`，Tock 只改 KMiri 的板子目录和依赖清单。Tock 另有两处改动（见最后一行），不涉及 KMiri 的接口 |
 | 转写和原来的测试对得上 | 约 200 个里先转完的 47 个（星绽 6 个，DragonOS 41 个；含 fork、线程、信号、execve、定时器、缺页）和原程序比较，办法见[上文](#r-uprog.design.native) | [原生内核上发的系统调用、次序和出错值相同；Linux 上逐个比过][pr488]，看到的不同来自程序本身，例如 C 程序没有初始化的结构体、环境变量。有 7 个原程序在 Linux 上有检查通不过，只比到第一处失败。断言不全一样：省去的、只在原生下运行的，在程序里逐处写明理由 |
 | 在 KMiri 下能用 | 同样 47 个在完整内核里跑。星绽打开别名检查，DragonOS 按默认关着 | [32 个跑完（星绽 6 个，DragonOS 26 个），15 个停在 DragonOS 的 3 处缺陷][pr488]，都是之前已经上报过的，没有别的报告。跑完说明在 KMiri 下执行的断言都成立；停下的那些，后半段没有跑到 |
-| 不是 Linux 那套系统调用也能用 | Tock 自己 CI 的 12 个测试 | [系统调用记录和 QEMU 上的 C 应用相同][pr487]，只有 3 个测试各差两行的次序。跑的是一份改过两处的 Tock：在本地改掉了一处上游还没修的 UB（背景见 [tock#4332][tock-4332]），否则 9 个测试会在程序把缓冲区交给内核时停下；键盘驱动的事件队列从 3 项改成 4 项，因为 VirtIO 规范要求是 2 的幂 |
+| 不是 Linux 那套系统调用也能用 | Tock 自己 CI 的 12 个测试 | 12 个都跑完，系统调用记录和 QEMU 上的 C 应用相同，只有 3 个测试各差两行的次序（[程序][programs]）。跑的是一份改过两处的 Tock，改动不涉及 KMiri 的接口 |
 
 旧的步骤文件目前还能用，等所有程序转完后删除。
 
 [pr310]: https://github.com/KMiri-rs/KMiri/pull/310
 [pr311]: https://github.com/KMiri-rs/KMiri/pull/311
 [pr312]: https://github.com/KMiri-rs/KMiri/pull/312
-[pr487]: https://github.com/TongmingLAIC/KMiri-rs/pull/487
 [pr488]: https://github.com/TongmingLAIC/KMiri-rs/pull/488
-[tock-4332]: https://github.com/tock/tock/pull/4332
 [flow]: https://github.com/KMiri-rs/KMiri/blob/ab743c1f503394bb6fb6aa5d420d9965078e918f/src/shims/kmiri_user_flow.rs
 [programs]: https://github.com/TongmingLAIC/KMiri-rs/tree/06b8b2f0647f635fa5105b1406594a05e06dfb01/user-programs
 [lib]: https://github.com/TongmingLAIC/KMiri-rs/tree/06b8b2f0647f635fa5105b1406594a05e06dfb01/user-programs/kmiri-user
