@@ -71,9 +71,9 @@ r[iface.porting]
 | 星绽 | 33 个文件 2,948 行 | 0 | 15 | 19 |
 | DragonOS | 44 个文件 5,405 行 | 0 | 24 | 15 |
 | Tock | 27 个文件 2,854 行 | 0 | 0 | 10 |
-| BlueOS | 7 个文件 762 行 | 0 | 1 | 11 |
+| BlueOS | 7 个文件 776 行 | 0 | 1 | 11 |
 
-前三个数由 `port-neutral.py` 数出，BlueOS 的移植层包括给第三方库 `semihosting` 的一个补丁。最后一列数的是源码里写着 `memory_hooks::` 的函数调用，不算钩子模块自己。四个内核在移植层外的代码里都不出现原语的名字。
+前三个数由 `port-neutral.py` 数出。BlueOS 的移植层除了 `arch/kmiri`，还算上 KMiri 板的目录和给第三方库 `semihosting` 的一个补丁；这两处不直接调原语，只调 `arch/kmiri` 里的函数，例如补丁关机时调它导出的 `kmiri_power_off`。最后一列数的是源码里写着 `memory_hooks::` 的函数调用，不算钩子模块自己。四个内核在移植层外的代码里都不出现原语的名字。
 
 ### 钩子
 r[iface.porting.hooks]
