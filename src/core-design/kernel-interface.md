@@ -89,7 +89,7 @@ r[iface.porting.hooks]
 | `object_realloc_begin`、`object_realloc_end` | 分配器扩缩一个对象之前、之后，对象可能搬到新地址 | 同名的两个 | BlueOS |
 | `dma_mapped`、`dma_unmapped` | 把内存交给设备、从设备收回 | `dma_map`、`dma_unmap` | 星绽、DragonOS、Tock |
 
-星绽没有 `block_destroyed`：它的块随页帧一起结束。它另有三个自己的钩子：
+星绽没有 `block_destroyed`：任务的栈由架构层直接调用 `kern_miri_pool_died`，其余的块随页帧一起结束。它另有三个自己的钩子：
 
 - `early_frames_allocated`：启动早期的分配器交出页帧。
 - `frame_metadata_ready`：全部页帧的元数据初始化完了。在这之前占用元数据槽的页帧，要么早期分配器已经交出过，要么本来就不可用，不能再报一次。

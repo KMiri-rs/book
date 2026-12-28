@@ -2,7 +2,7 @@
 
 本章回答一个问题：KMiri 能查出哪些未定义行为（UB）。答案不是罗列已经找到的 bug，而是从接口推出来：判定一条规则需要知道什么，这些信息 KMiri 从哪里得到，得不到的就查不了。
 
-支持哪些内核功能、不支持哪些，见[支持范围](support-scope.md)。报告里各种标题的含义见[报错](core-design/kernel-interface-semantics.md#r-ifs.errors)。代码事实按解释器 [ab743c1][kmiri] 核对。
+支持哪些内核功能、不支持哪些，见[支持范围](support-scope.md)。报告里各种标题的含义见[报错](core-design/kernel-interface-semantics.md#r-ifs.errors)。代码事实按解释器 [16ab81b][kmiri] 核对。
 
 ## 推导的办法
 r[checks.method]
@@ -25,7 +25,7 @@ r[checks.language]
 
 | 规则 | 判定需要知道什么 | 内核里从哪来 |
 |---|---|---|
-| 数据竞争 | 两次访问是谁做的，有没有先后关系 | 执行流：`context_create`、`context_switch`、`start_cpu`。跨 CPU 的先后：`ipi_send`。和设备的先后：`dma_map`、`dma_unmap`、设备寄存器读写、中断。其余来自 MIR 里的原子操作 |
+| 数据竞争 | 两次访问是谁做的，有没有先后关系 | 执行流：`context_create`、`context_switch`、`start_cpu`。跨 CPU 的先后：`ipi_send`。和设备的先后：`dma_map`、`dma_unmap`、会做 DMA 的设备的寄存器读写、对已交给设备的内存做 volatile 或原子访问、中断。其余来自 MIR 里的原子操作，以及 `atomic_load_u32`、`atomic_cmpxchg_u32` 两个原语 |
 | 访问悬垂的地址（释放后使用、越界） | 每个对象的起止地址，什么时候开始和结束 | `object_born`、`object_died` 等对象原语；下层是 `pool_born`、`pool_died`、`alloc_pages`、`dealloc_pages`；没有页帧层的内核（Tock、BlueOS），下层是机器描述里的 `[[pool]]`。栈上的变量由 Miri 记录，栈的内存归还时一起结束 |
 | 未对齐的访问 | 地址和类型 | MIR。对象交出时，分配器给的地址是否满足要求的对齐，由 KMiri 查 |
 | 越界的字段或下标计算 | 对象的边界 | 同「悬垂」一行 |
@@ -39,7 +39,7 @@ r[checks.language]
 
 有几处判定比用户态弱，会漏报：
 
-- **用整数算出来的地址**没有指针来源。别名检查分不清它是从哪个引用来的。它碰到一个已经归还的对象时，只要对象所在的块还在，就算碰这个块：写不报；读只在那里还没被重新写过时，报读未初始化。从一个活着的对象的起点开始、越过末尾但没出块的，也不报。带来源的指针没有这个问题。
+- **用整数算出来的地址**没有指针来源。别名检查分不清它是从哪个引用来的。它碰到一个已经归还的对象时，如果那里已经交给新的对象，就算碰新对象；否则只要对象所在的块还在，就算碰这个块。两种情形下写都不报释放后使用；读只在那里还没被重新写过时，报读未初始化。从一个活着的对象的起点开始、越过末尾但没出块的，也不报。起点已经在对象之外的，KMiri 不知道它本来想访问哪个对象：落在块里的空闲处就算碰这个块，落在另一个活着的对象里就算碰那个对象，只要没有越出它们，就不报越界（读到没写过的字节，仍报读未初始化）。起点在对象中间、越过末尾的照报。带来源的指针没有这个问题。
 - **中断处理函数和被打断的代码**算同一条执行流，两者之间不报数据竞争。
 - **裸页帧**上的访问不查数据竞争和别名。
 - **任何一次中断投递**都算设备和内核同步过。
@@ -54,15 +54,17 @@ r[checks.environment]
 | 规则 | 判定需要知道什么 | 从哪来 | 报告标题 |
 |---|---|---|---|
 | 一个页帧不能同时交给两处，也不能重复归还 | 每个页帧的状态 | `alloc_pages`、`dealloc_pages` | `machine rule violation (frame)` |
-| 块要建在已经交出的页帧上，对象不能伸出块 | 页帧、块的范围 | `pool_born`、`object_born` | 同上。有页表的机器上，对象交在没有交出的页帧上，报 `unsupported operation` |
+| 块要建在已经交出的页帧上，对象不能伸到块外面（可以跨在首尾相接的两块之间） | 页帧、块的范围 | `pool_born`、`object_born` | 同上。有页表的机器上，对象交在没有交出的页帧上，报 `unsupported operation` |
 | 对象之间不能重叠；归还时的布局要和分配时相同 | 对象的范围和布局 | `object_born`、`object_died` | `Undefined Behavior` |
-| 页帧里没写过的内容不能用 | 每个字节有没有写过 | 页帧交出时算未初始化 | 直接从裸页帧读：`machine rule violation (frame)`；成为块、对象或拷进 Rust 内存之后再用：`Undefined Behavior` |
+| 页帧里没写过的内容不能用 | 每个字节有没有写过 | 页帧交出时算未初始化 | 直接从裸页帧做 volatile 读或 `atomic_load_u32`：`machine rule violation (frame)`；成为块、对象或拷进 Rust 内存之后再用：`Undefined Behavior` |
 | 归还页帧之前，要让用过旧映射的 CPU 都冲刷 | 每个 CPU 记着哪些翻译，页帧什么时候归还 | `tlb_flush_addr`、`tlb_flush_all`、`dealloc_pages`，配置里打开 `[tlb]` | `machine rule violation (translation)`。真的经旧翻译去访问时才报；页帧还没归还的，只打印一次警告 |
 | 不能切到栈已经归还的执行流 | 每条执行流的栈在哪，还在不在 | `context_create`、`context_switch` 和归还内存的原语 | `Undefined Behavior` |
 
 用户程序的访问能不能成功，直接看页表；落到哪个页帧，仍经快表。所以撤掉映射或收回写权限后忘了冲刷，会漏报：真机上用户程序可能还能接着访问，KMiri 里是缺页。改映射到别的页帧后忘了冲刷，仍查得出。
 
-映射本身对不对，只在有访问经过它时才看得出来。KMiri 不会在写页表的时候证明「没有重复映射」这类全局性质。
+用户程序读裸页帧时，直接取页帧里现有的字节，不看有没有写过。所以内核把没清零的裸页帧映射给用户程序，这里查不出来。用户页属于块或对象时不受影响，读没写过的字节照样报。
+
+KMiri 不会在写页表的时候检查映射，也不证明「没有重复映射」这类全局性质。写错的映射多数要等有访问经过它才看得出来。例外是少数原语会顺带核对自己用到的那一段（有页表的机器上）：`pool_born` 要求整块的每一页都有映射；页帧不连续的块归还时，要求映射的还是原来的页帧；`dma_map` 要求交出的内存都有映射。查有没有映射时，内核代码映射和启动时的线性映射也算。
 
 ## 架构级
 r[checks.architecture]
@@ -83,8 +85,8 @@ r[checks.limits]
 - 只对实际执行到的路径和打开的检查下结论。没报不等于没有，理由见[报了和没报](support-scope.md#r-scope.reading)。
 - 用户程序和内核共用一次执行，但错误分开报：程序自己的错误标题是 `user program error`。
 - 「一次访问是不是 UB」基本沿用 Miri 的规则。主要的不同有：
-  - 用户程序和可缺页的拷贝不守 Rust 的规则，它们自己的访问不算 Rust 的访问。但内核没有同步就用普通读写碰同一处，仍报内核的数据竞争（[谁和谁会算竞争](core-design/kernel-interface-semantics.md#r-ifs.race)）。
-  - 裸页帧不是 Rust 的分配，上面只查是否初始化、是否归还。
+  - 查数据竞争时，用户程序访问用户内存、内核做可缺页的拷贝，都不算内核的 Rust 代码：按逐字节的宽松原子访问对待，和原子访问、和彼此都不算竞争。内核没有同步就用普通读写碰同一处，仍报内核的数据竞争（[谁和谁会算竞争](core-design/kernel-interface-semantics.md#r-ifs.race)）。放宽的只有数据竞争：这些访问碰到块或对象时，越界、释放后使用等照样查；用 Rust 写的用户程序，自己的 UB 也照查，标题是 `user program error`。
+  - 裸页帧不是 Rust 的分配。内核只能用 volatile 读写、整块拷贝的原语和 `atomic_load_u32`、`atomic_cmpxchg_u32` 两个原子原语碰它，这些访问只查对齐、是否初始化、是否归还，不查数据竞争和别名；用普通读写去碰，报 `Undefined Behavior`（悬垂指针）；例外是经用户地址、跨页访问[映射给用户态的页](core-design/kernel-interface-semantics.md#r-ifs.user.view)。
   - 内核对已经交给设备的内存做 volatile 或原子访问，算和设备同步过，不报竞争。
   - 上文列出的整数地址和中断处理函数。
 
@@ -112,5 +114,5 @@ r[checks.triage.patch]
 [qat-revert]: https://github.com/torvalds/linux/commit/9c5f21b198d259bfe1191b1fedf08e2eab15b33b
 [macsec-patch]: https://github.com/torvalds/linux/commit/5dcd8400884cc4a043a6d4617e042489e5d566a9
 [macsec-revert]: https://github.com/torvalds/linux/commit/bd28899dd34f9283c567f7eeb31bb546f10820b5
-[kmiri]: https://github.com/KMiri-rs/KMiri/tree/ab743c1f503394bb6fb6aa5d420d9965078e918f
+[kmiri]: https://github.com/KMiri-rs/KMiri/tree/16ab81b53daf82e357d0c6cb0c60ae1f309f1e60
 [reference-ub]: https://doc.rust-lang.org/reference/behavior-considered-undefined.html
