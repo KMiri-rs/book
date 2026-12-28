@@ -48,6 +48,29 @@ ArceOS 将应用和内核一起构建。原生平台一列描述 TGOSKits 可按
 
 **单核通过的边界。** `memtest` 明确报告跳过并行分配和跨核释放，`task-affinity` 也不会进入跨核迁移分支。当前板级入口只开放表中 7 项，未接入完整 `general` 批次、C 测试组或外设测试组。
 
+### 还有哪些测试可以接入
+
+在 TGOSKits `78631bc28` 上核对 [Rust 套件清单][manifest] 和
+`make -C kmiri arceos TEST=list`，清单的 14 个批次共有 **42 个不同的测试 ID**，
+其中 `general` 有 28 个。KMiri 入口开放的 7 个 ID 都来自 `general`，通过记录见上表。
+余下 35 个未开放，包含其他架构或专用设备的测试，不能计为运行失败。
+上述统计只覆盖 `test-suit/arceos/rust/suite.toml`，不含 C 套件、板卡测试和各组件的白盒测试。
+
+建议按依赖扩展，以下均为候选，尚未在 KMiri 验证。
+
+| 优先方向 | 代表用例 | 接入条件与验收重点 |
+| --- | --- | --- |
+| 单核调度与中断 | `task-priority`、`task-irq` | 对照 `rust/src/task/` 下的测试实现，将裸机配置需要的线程、计时和容器接口接到 `ax_std`、`core`、`alloc`。保留同核优先级与完成顺序、首次切入和唤醒后 IRQ 状态的原始断言。 |
+| 等待与同步 | `task-wait-queue`、`task-mutex` | 前者依赖 TLS 和故障注入，后者依赖 libc。先确认被测接口能原样保留，再接入等待、竞争和唤醒场景。 |
+| 多核 | `task-ipi`、`task-rt-policy` | 补齐次核启动、每核上下文、IPI 和分配器并发路径。`task-rt-policy` 至少需要三个 CPU。只增加配置中的 CPU 数不足以验证跨核执行。 |
+| 内存与设备 | `task-stack-guard-page`、`virtio-block-lifecycle` | 前者需要可触发保护页异常的虚拟栈，后者需要块设备探测、队列、中断和 DMA 所有权通知。分别核对故障位置或请求完成与回收。 |
+
+新增用例时先核对 `suite.toml` 的入口与 Cargo 特性，再同步
+`os/arceos/kmiri/Cargo.toml` 的特性转发和 `suite.sh` 的允许列表。
+列表出现新 ID 只说明可以选择，执行证据按下一节核对。
+[StarryOS](starryos.md) 复用了这块板，并增加了进程和用户地址空间处理。
+这些能力不会自动启用 ArceOS 测试应用的分页、TLS 或多核配置。
+
 ### 在 KMiri 中选择用例
 
 使用聚合仓库的 `rust-toolchain.toml`，本次为 `nightly-2026-11-16`。需要 rustc-dev、rust-src、llvm-tools-preview、`riscv64imac-unknown-none-elf` 目标，以及 bindgen 能找到的 libclang。板级脚本默认从相邻的 `kmiri/` 构建解释器与 cargo-miri。

@@ -24,6 +24,42 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 原生 RISC-V 和 KMiri 配置均通过 `starryos` 二进制类型检查。
 共享板级代码另通过 ArceOS 的启动、工作线程休眠与唤醒回归。
 
+## 系统测试与内核白盒测试
+
+**目前 KMiri 可以选择两个 PID 1 系统用例，尚未接入 StarryOS 的白盒测试执行器。**
+两条路径都依赖 ArceOS 运行时，但启动后的入口、测试输入和通过判据不同。
+
+| 路径 | 实际入口与证据 | 当前状态 |
+| --- | --- | --- |
+| PID 1 系统测试 | `starryos` 二进制装载用例 ELF，核对系统调用、异常和进程终止状态 | 上述两项通过 |
+| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | KMiri 入口尚不支持 |
+| 宿主组件测试 | Rust 测试框架对单独模块执行断言 | 可用于定位问题，不计入整核结果 |
+
+### 优先接入内核白盒测试
+
+1. 从 `os/StarryOS/kernel/Cargo.toml` 的 `axtest_kernel` 目标出发。它使用
+   `harness = false`，要求 `axtest` 特性。核对原构建的 `cfg(test)` 与
+   `cfg(axtest)`，保留 `src/axtest_kernel.rs` 引入的 `root.rs`、服务初始化
+   和宏生成的测试入口。只给普通 `starryos` 二进制打开特性不会执行这些测试。
+2. 复用单核板启动，在测试镜像中收集 `.axtest_array` 和 `.axtest_mod_hooks`。
+   按 `components/axtest/axtest/src/` 中的 `executor.rs` 和 `hooks.rs` 核对
+   起止符号、描述符布局和初始化顺序。先确认注册表中确实存在选定的测试。
+3. 现有执行器的 `with_filter` 按 crate 过滤。要定向运行单项，需要再按模块和
+   测试名筛选，保留原始执行器与钩子。首批可选 `alloc_audit_axtest.rs` 中的
+   `nested_scope_keeps_the_outer_count` 和
+   `deallocations_are_counted_separately_from_allocations`，分别检查嵌套计数和分配、释放计数。
+4. 核对 `AXTEST_BEGIN`、具名 `AXTEST_CASE`、`AXTEST_SUMMARY` 和正常关机。
+   零命中和跳过不计为通过。还要检查测试内部条件，例如
+   `scope_ending_on_one_cpu_keeps_counting_on_another` 在单核时不会执行跨核断言。
+
+### 继续扩展系统测试
+
+先让脚本能够读写非恒等映射的用户缓冲区，验证跨页复制、权限变化和缺页重试。
+再用文件读写验证内核与用户态之间的数据往返。另一条可独立推进的路径是
+`pid1-exit`，需要创建同组线程，观察同伴线程仍存活时的 `exit_group` 和最终清理。
+需要 shell、动态链接器或具体用户指令行为的用例仍保留 QEMU 验证。
+这些方向都未计入上表的通过结果。
+
 ## 原生内核与 KMiri 的差异
 
 | 环节 | StarryOS 原生 RISC-V 平台 | KMiri 单核板 | 覆盖范围 |
