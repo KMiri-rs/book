@@ -1,16 +1,16 @@
 # StarryOS 的 KMiri 适配
 
 StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单核板](arceos.md)。
-两者的分界在应用入口。ArceOS 的启动回归在内核中运行测试应用，StarryOS 则要从
+主核完成初始化后，可以直接运行 StarryOS 内核白盒测试。要验证进程管理，还要从
 根文件系统找到 `/init`，加载 ELF，创建 PID 1，再让进程通过系统调用或异常回到内核。
 仅看到 `Primary CPU 0 init OK.` 还无法判断 StarryOS 的进程管理是否工作。
 
-本文记录 TGOSKits 的 `adapt/starryos` 分支（`78631bc28`）和 KMiri 的
+本文记录 TGOSKits 的 `adapt/starryos` 分支（`fbcc39dca`）和 KMiri 的
 `6ce313374`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
 
 ## 测试结果
 
-在 RISC-V 单核板上用默认的 Stacked Borrows、固定种子 0 运行。两个用例都从
+在 RISC-V 单核板上用默认的 Stacked Borrows、固定种子 0 运行。以下两个系统用例都从
 `test-suit/starryos/qemu/standard/` 获取输入，分别从头启动一次内核。
 
 | 用例 | 内核实际处理的事件 | 观测到的终止状态 | 结果 |
@@ -26,31 +26,69 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 
 ## 系统测试与内核白盒测试
 
-**目前 KMiri 可以选择两个 PID 1 系统用例，尚未接入 StarryOS 的白盒测试执行器。**
+**KMiri 已跑通两个 PID 1 系统用例和两项内核分配审计测试。**
 两条路径都依赖 ArceOS 运行时，但启动后的入口、测试输入和通过判据不同。
 
 | 路径 | 实际入口与证据 | 当前状态 |
 | --- | --- | --- |
 | PID 1 系统测试 | `starryos` 二进制装载用例 ELF，核对系统调用、异常和进程终止状态 | 上述两项通过 |
-| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | KMiri 入口尚不支持 |
+| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 单核分配审计 2/2 通过 |
 | 宿主组件测试 | Rust 测试框架对单独模块执行断言 | 可用于定位问题，不计入整核结果 |
 
-### 优先接入内核白盒测试
+### axtest_kernel 测什么
 
-1. 从 `os/StarryOS/kernel/Cargo.toml` 的 `axtest_kernel` 目标出发。它使用
-   `harness = false`，要求 `axtest` 特性。核对原构建的 `cfg(test)` 与
-   `cfg(axtest)`，保留 `src/axtest_kernel.rs` 引入的 `root.rs`、服务初始化
-   和宏生成的测试入口。只给普通 `starryos` 二进制打开特性不会执行这些测试。
-2. 复用单核板启动，在测试镜像中收集 `.axtest_array` 和 `.axtest_mod_hooks`。
-   按 `components/axtest/axtest/src/` 中的 `executor.rs` 和 `hooks.rs` 核对
-   起止符号、描述符布局和初始化顺序。先确认注册表中确实存在选定的测试。
-3. 现有执行器的 `with_filter` 按 crate 过滤。要定向运行单项，需要再按模块和
-   测试名筛选，保留原始执行器与钩子。首批可选 `alloc_audit_axtest.rs` 中的
-   `nested_scope_keeps_the_outer_count` 和
-   `deallocations_are_counted_separately_from_allocations`，分别检查嵌套计数和分配、释放计数。
-4. 核对 `AXTEST_BEGIN`、具名 `AXTEST_CASE`、`AXTEST_SUMMARY` 和正常关机。
-   零命中和跳过不计为通过。还要检查测试内部条件，例如
-   `scope_ending_on_one_cpu_keeps_counting_on_another` 在单核时不会执行跨核断言。
+`axtest_kernel` 是 `os/StarryOS/kernel/Cargo.toml` 中声明的独立测试目标。
+同一个镜像可以收集多个内核模块里的 `#[axtest::axtest]` 函数，直接调用内部接口，
+检查分配审计、线程生命周期、块设备运行时和 vsock 事件等行为。它使用
+`#![no_std]`、`#![no_main]` 和 `harness = false`。Cargo 负责编译和启动，
+断言在目标内核的任务上下文中执行。这个入口不装载用户 ELF，也不创建 PID 1。
+
+从聚合仓库根目录执行以下命令。第一条只做类型检查，第二条启动一次内核。
+
+```sh
+make -C kmiri starryos TEST=check-axtest
+make -C kmiri starryos TEST=axtest-alloc
+```
+
+两项测试都来自 `os/StarryOS/kernel/src/alloc_audit_axtest.rs`，直接用
+`Box::new` 和 `drop` 触发内核分配与释放。表中计数由原测试函数断言。
+
+| 测试函数 | 验证内容 | KMiri 结果 |
+| --- | --- | --- |
+| `nested_scope_keeps_the_outer_count` | 外层分配一次后进入内层，内层计数为 0，外层仍为 1 | 通过 |
+| `deallocations_are_counted_separately_from_allocations` | 作用域内分配并释放时计数为 1/1，持有到作用域结束时为 1/0 | 通过 |
+| `scope_ending_on_one_cpu_keeps_counting_on_another` | 一个 CPU 结束审计时，另一 CPU 继续计数 | 未选取，单核上会直接返回 |
+
+### 从内核启动到 KTAP 报告
+
+1. `os/StarryOS/kmiri/run.sh` 使用 `cargo miri test -p starry-kernel --test axtest_kernel`，
+   指定 RISC-V 裸机目标，启用 `axtest` 特性和 `--cfg axtest`。
+   测试目标携带 `cfg(test)`，通过 `include!("root.rs")` 编入内核和模块内测试，
+   同时避免在库中重复生成内核符号。特性还打开了分配审计和故障注入支持。
+2. `miri_start` 经 ArceOS 单核板进入 `ax_runtime::rust_main`。内核初始化
+   buddy-slab 分配器、地址空间、调度和中断，解包空 newc 归档并建立内存根。
+   KMiri 为内核映像结束地址 `_ekernel` 提供布局符号，供模块代码取址。
+3. 原生入口由 `#[axtest::tests]` 生成。KMiri 的测试入口调用同一个
+   `init_kernel_test_services`，初始化 cgroup、stop_machine、陷阱处理和 epoll
+   通知线程，再调用原 axtest 执行器。板级配置收集 `.axtest_array` 测试描述符
+   和 `.axtest_mod_hooks` 模块钩子。执行器的 `with_cases` 按完整模块路径与函数名
+   筛选，计算 KTAP 计划和调度测试使用同一份名单。
+4. 内核检查选中数和通过数后关机。运行器要求退出码为 0，并核对启动顺序、
+   KTAP 计划、两条具名通过记录和汇总。空跑、漏跑、重复、跳过或 panic 都会失败。
+
+在 `tgoskits/target/kmiri-starry/axtest-alloc.log` 中可看到以下记录（省略中间日志）。
+
+```text
+AXTEST_BEGIN total=2
+KTAP version 1
+1..2
+ok 1 axtest_kernel::alloc_audit_axtest::nested_scope_keeps_the_outer_count
+ok 2 axtest_kernel::alloc_audit_axtest::deallocations_are_counted_separately_from_allocations
+AXTEST_SUMMARY pass=2 fail=0 skip=0 total=2
+AXTEST_SUITE_OK
+```
+
+原生 RISC-V 与 KMiri 配置均通过了该目标的类型检查。KMiri 只运行了表中两项单核测试。其他内核模块、多核交错执行和覆盖率采集均未验证。
 
 ### 继续扩展系统测试
 
@@ -69,7 +107,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 | 分配与切栈 | buddy-slab 分配器，可使用带保护页的虚拟栈 | 32 MiB 物理池，原分配器向解释器登记对象，连续分配的栈绑定 KMiri 上下文 | 不验证虚拟栈保护页 |
 | CPU 和中断 | 测试配置使用四个 hart | 保留 SMP 编译路径，仅 CPU 0 上线，定时器经原 IRQ 分发 | 不验证跨核 IPI |
 | 地址空间 | SATP 指向 Sv39 根，硬件查表和缓存 | 内核建立三级页表，软件记录当前根并检查用户访问权限 | 无硬件 TLB 和 ASID |
-| 根文件系统 | 引导参数和宿主提供的 initramfs | 读取相同的 `quiet rdinit=/init`，由内核解包 newc 并选择内存根 | 不依赖块设备 |
+| 根文件系统 | 引导参数和宿主提供的 initramfs | 系统测试读取相同的 `quiet rdinit=/init`，由内核解包 newc 并选择内存根 | 不依赖块设备 |
 | 内核服务 | 原生链接段、动态调试、模块和设备 | 收集构造函数、作用域变量与跟踪点，调试输出走普通日志 | 不修补原生指令，不调用 C 模块打印回调 |
 | 进程启动 | `init_candidates` 挂载伪文件系统，装载 ELF，创建初始线程 | 运行同一入口，使用用例 C 源码编译出的静态 ELF | 不使用宿主测试框架 |
 | 用户执行 | CPU 执行 ELF 中的 RISC-V 指令 | 在返回用户态的位置调用 `kern_miri_user_step`，按脚本发出操作 | 不执行 libc、打印语句和用户机器码 |
@@ -94,7 +132,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
    有效位、用户位和访问权限。缺页交给 StarryOS 的 `handle_user_page_fault`，
    信号种类和退出状态由内核决定。成功读写目前要求单页恒等映射。
 
-## 运行与判定
+## PID 1 系统测试的运行与判定
 
 ```sh
 make -C kmiri starryos TEST=check
@@ -153,6 +191,7 @@ Attempted to kill init! exitcode=0x0000008b
 | 命令行解析 | 把指针按整数读取后再转回指针，丢失了分配来源 | 按启动协议区分命令行指针与归档物理地址，见 `92c9ea052` |
 | 伪文件系统取得当前文件系统上下文 | 从只覆盖对象头的共享引用计算后方数据指针 | 从整块分配的原始指针计算偏移，以 64 字节对齐数据验证读写，见 `d06615a3f` |
 | 为 PID 1 安装文件描述符表 | 对独立静态变量与链接段数组做跨分配指针相减 | 每个注册项保留唯一标识，按身份核对槽位，见 `334af7599` |
+| axtest 首次输出 KTAP 计划前 | 打印回调经整数存储并直接转换回函数指针，调用时缺少指针来源 | 用 `AtomicPtr<()>` 保存回调，见 `ad9a61ceb` |
 | 单独测试空注册表 | 零个槽位产生零字节布局，违反全局分配器约定 | 空表只保存对齐的悬空指针，不申请或释放存储，见 `aebeae45e` |
 
-最后一项由组件级 Miri 回归发现。完整诊断保留在相应 TGOSKits 提交说明中。
+空注册表问题由组件级 Miri 回归发现。完整诊断保留在相应 TGOSKits 提交说明中。
