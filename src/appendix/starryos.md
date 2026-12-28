@@ -5,8 +5,8 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 根文件系统找到 `/init`，加载 ELF，创建 PID 1，再让进程通过系统调用或异常回到内核。
 仅看到 `Primary CPU 0 init OK.` 还无法判断 StarryOS 的进程管理是否工作。
 
-本文记录 TGOSKits 的 `adapt/starryos` 分支（`fbcc39dca`）和 KMiri 的
-`6ce313374`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
+本文记录 TGOSKits 的 `adapt/starryos` 分支（`e913d2097`）和 KMiri 的
+`79754ad52`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
 
 ## 测试结果
 
@@ -26,13 +26,13 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 
 ## 系统测试与内核白盒测试
 
-**KMiri 已跑通两个 PID 1 系统用例和两项内核分配审计测试。**
+**KMiri 支持 PID 1 系统测试和内核白盒测试。**
 两条路径都依赖 ArceOS 运行时，但启动后的入口、测试输入和通过判据不同。
 
 | 路径 | 实际入口与证据 | 当前状态 |
 | --- | --- | --- |
 | PID 1 系统测试 | `starryos` 二进制装载用例 ELF，核对系统调用、异常和进程终止状态 | 上述两项通过 |
-| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 共注册 323 项，选中 2 项，均通过 |
+| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一阶段 35/35 分批通过，共注册 323 项 |
 | 宿主组件测试 | Rust 测试框架对单独模块执行断言 | 可用于定位问题，不计入整核结果 |
 
 ### axtest_kernel 测什么
@@ -43,14 +43,14 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 `#![no_std]`、`#![no_main]` 和 `harness = false`。Cargo 负责编译和启动，
 断言在目标内核的任务上下文中执行。这个入口不装载用户 ELF，也不创建 PID 1。
 
-从聚合仓库根目录执行以下命令。第一条只做类型检查，第二条启动一次内核。
+从聚合仓库根目录执行以下命令。第一条只做类型检查，第二条启动一次内核运行分配审计。
 
 ```sh
 make -C kmiri starryos TEST=check-axtest
 make -C kmiri starryos TEST=axtest-alloc
 ```
 
-两项测试都来自 `os/StarryOS/kernel/src/alloc_audit_axtest.rs`，直接用
+分配审计的两项单核测试都来自 `os/StarryOS/kernel/src/alloc_audit_axtest.rs`，直接用
 `Box::new` 和 `drop` 触发内核分配与释放。表中计数由原测试函数断言。
 
 | 测试函数 | 验证内容 | KMiri 结果 |
@@ -71,10 +71,11 @@ make -C kmiri starryos TEST=axtest-alloc
 3. 原生入口由 `#[axtest::tests]` 生成。KMiri 的测试入口调用同一个
    `init_kernel_test_services`，初始化 cgroup、stop_machine、陷阱处理和 epoll
    通知线程，再调用原 axtest 执行器。板级配置收集 `.axtest_array` 测试描述符
-   和 `.axtest_mod_hooks` 模块钩子。执行器的 `with_cases` 按完整模块路径与函数名
-   筛选，计算 KTAP 计划和调度测试使用同一份名单。
+   和 `.axtest_mod_hooks` 模块钩子。内核从引导参数 `axtest=<组名>[:<函数名>]`
+   读取选择条件，用编入镜像的 `os/StarryOS/kmiri/axtest-cases.txt` 生成精确名单。
+   执行器的 `with_cases` 按完整模块路径与函数名筛选，KTAP 计划与实际调度共用这份名单。
 4. 内核检查选中数和通过数后关机。运行器要求退出码为 0，并核对启动顺序、
-   KTAP 计划、两条具名通过记录和汇总。空跑、漏跑、重复、跳过或 panic 都会失败。
+   KTAP 计划、每条具名通过记录和汇总。空跑、漏跑、重复、跳过或 panic 都会失败。
 
 在 `tgoskits/target/kmiri-starry/axtest-alloc.log` 中可看到以下记录（省略中间日志）。
 
@@ -88,17 +89,66 @@ AXTEST_SUMMARY pass=2 fail=0 skip=0 total=2
 AXTEST_SUITE_OK
 ```
 
-原生 RISC-V 与 KMiri 配置均通过了该目标的类型检查。KMiri 只运行了表中两项单核测试。其他内核模块、多核交错执行和覆盖率采集均未验证。
+原生 RISC-V 与 KMiri 配置均通过了该目标的类型检查。多核交错执行和覆盖率采集尚未验证。
 
 ## axtest_kernel 的适配进度与优先级
 
-**323 项中已在 KMiri 运行并通过 2 项（0.62%），其余 321 项尚未验证。**
+**323 项中已在 KMiri 分批通过 35 项（10.84%），其余 288 项尚未验证。**
 上面的 KTAP 计划 `1..2` 只统计筛选后的用例。两个 PID 1 系统用例另计。
 
-统计基于 TGOSKits `fbcc39dca` 的 `riscv64gc-unknown-none-elf` 目标，启用
+统计基于 TGOSKits `e913d2097` 的 `riscv64gc-unknown-none-elf` 目标，启用
 `axtest` 特性和 `cfg(axtest)`。分别对原生和 KMiri 配置做 Rust 宏展开，
 按完整模块路径和函数名核对 `.axtest_array` 中的描述符。两份名单完全相同，
 共涉及 15 个顶层模块、75 个直接注册测试的模块。切换架构或特性后需重新统计。
+
+### 第一阶段的运行方法与结果
+
+第一阶段在已有 2 项分配审计上增加 33 项。VMA、页面索引、页面对象和地址选择
+共 31 项，另外两项检查页帧清零对相邻页面的影响，以及线性映射在槽位回收前
+能否保留提供者。以下命令分别演示按组运行、按函数复现和选择整个第一阶段。
+
+```sh
+make -C kmiri starryos TEST=axtest-objects
+make -C kmiri starryos TEST=axtest-vma CASE=ordered_iteration_does_not_retain_unvisited_snapshots
+make -C kmiri starryos TEST=axtest-phase1
+```
+
+| TEST | 选中数 | 原始断言关注点 |
+| --- | ---: | --- |
+| `axtest-alloc` | 2 | 分配审计嵌套与释放计数 |
+| `axtest-vma-edit` | 5 | 路径复制、快照引用、计数与片段合并 |
+| `axtest-vma-range` | 6 | 范围查询、局部锁定、权限和大页策略 |
+| `axtest-vma-search` | 2 | 跳过空隙不足的子树，限制查找访问的节点 |
+| `axtest-vma-stress` | 2 | 2,000 次变更尝试与多组对齐、长度和提示地址下的首次适配搜索 |
+| `axtest-index` | 5 | COW 索引 3 项，共享页面索引 2 项 |
+| `axtest-objects` | 8 | 反向映射、延迟释放、故障回滚与子页所有权 |
+| `axtest-placement` | 3 | 提示地址可用、搜索回退与空间耗尽 |
+| `axtest-frames` | 2 | 页帧清零和线性映射 |
+| **合计** | **35** | 同一函数只计一次 |
+
+**上述 35 项全部通过，无失败或跳过。** 本次按组启动，两个压力用例用 `CASE` 分开运行。
+核对 10 份启动日志后，按完整模块路径与函数名去重，结果与名单逐项一致。
+本次未验证 `axtest-phase1` 在同一次启动中顺序运行全部 35 项的结果。
+
+`axtest-vma` 合并上述四个 VMA 分组。指定 `CASE` 时必须匹配组内唯一的完整函数名。
+启动前运行器检查选择是否有效，关机后逐项比对内核实际报告的模块和函数名。
+单项日志保存在 `tgoskits/target/kmiri-starry/<TEST>-<CASE>.log`。
+VMA 压力测试保留了原循环次数，COW 索引测试在逐个插入 1,024 个所有者时反复
+校验树结构。长测可以通过 `KMIRI_TIMEOUT` 设置超时秒数。
+
+### 长循环暴露的两个解释器问题
+
+**宿主内存占用。** 长循环会反复创建借用标签。KMiri 在非交互运行时省去调试界面专用的函数名格式化，
+并在来源信息回收时清理不可达标签的诊断记录。交互式调试器仍保留标签的祖先信息。
+原始测试断言与 Stacked Borrows 访问检查均保留。见 KMiri `a99866b52`。
+
+**内核静态区耗尽。** `every_mutation_leaves_no_mergeable_neighbours` 在释放 VMA
+对象时进入分配器的 `lock_irqsave`，解释器报告 `resource exhaustion: there are no more free addresses in the address space`。
+跟踪静态地址发现，`Location::caller()` 为同一调用点反复生成 24 字节的只读常量。
+这些地址属于解释器为内核映像预留的静态区，归还堆对象无法释放它们。
+KMiri `79754ad52` 在为 `caller_location` 的结果分配地址和根标签之前复用相同只读常量。
+定向回归 `tests/pass/kmiri/caller-location-in-loop.rs` 检查同一位置的地址复用，
+并确认不同调用点仍报告正确的行号和文件名。原 VMA 用例在修复后完成全部 2,000 次变更尝试并通过。
 
 ### 模块优先级
 
@@ -127,7 +177,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 
 ### 内存管理的推进顺序
 
-建议从 `mm::aspace::vma` 的 15 项开始。先检查区间树修改和快照生命周期，
+第一阶段选取了 `mm::aspace::vma` 的 15 项。先检查区间树修改和快照生命周期，
 再检查页面索引与对象所有权，最后引入缺页、回收和跨核失效通知。
 下表省略 `mm::` 前缀。单列子模块的用例不重复计入父模块。
 
@@ -168,12 +218,11 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 
 ### 分阶段目标与 KMiri 依赖
 
-下一步建议让运行脚本按模块或单个函数选择测试，复用执行器已有的精确名单，
-便于单独复现失败。下表给出累计计划，实际进度以具名测试记录和 KTAP 汇总为准。
+运行脚本已支持按组或单个函数选择测试。下表给出累计计划，实际进度以具名测试记录和 KTAP 汇总为准。
 
 | 阶段 | 建议范围 | 累计目标 |
 | --- | --- | ---: |
-| 1 | VMA、页面索引、内存对象和地址选择 | 约 35 项 |
+| 1 | 分配审计、VMA、页面索引、内存对象、地址选择和页帧管理 | 已分批通过 35 项 |
 | 2 | COW、共享映射、文件描述符和管道 | 约 110 项 |
 | 3 | 地址空间生命周期、进程、线程和系统调用 | 约 200 项 |
 | 4 | futex、epoll、定时器和伪文件系统 | 约 260 项 |
