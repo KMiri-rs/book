@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 438" width="960" height="438" role="img" lang="zh-CN" aria-labelledby="title desc">
+<title id="title">同一个越权写请求，在哪一步被发现？</title>
+<desc id="desc">设备使用已撤销授权的地址。无地址转换时先检查内存访问，启用转换时在到达 RAM 前拒绝请求。</desc>
+<style>text{font-family:"Noto Sans CJK SC","Microsoft YaHei",sans-serif;text-anchor:middle}</style>
+<rect x="0" y="0" width="960" height="438" rx="16" fill="#f5f8fb"/>
+<rect x="16" y="66" width="928" height="356" rx="10" fill="white"/>
+<text x="480" y="44" fill="#15344b" font-size="26" font-weight="700">同一个越权写请求，在哪一步被发现？</text>
+<text x="252" y="108" fill="#195799" font-size="21" font-weight="700">无 DMA 地址转换</text>
+<rect x="36" y="134" width="432" height="58" rx="10" fill="#e4effe"/>
+<text x="252" y="171" fill="#195799" font-size="19" font-weight="700">设备提交物理地址 p</text>
+<path d="M252 192v35m-6 -6l6 7 6 -7" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="36" y="230" width="432" height="58" rx="10" fill="#e4effe"/>
+<text x="252" y="267" fill="#195799" font-size="19" font-weight="700">检查对 p 的实际内存写入</text>
+<path d="M252 288v35m-6 -6l6 7 6 -7" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="36" y="326" width="432" height="58" rx="10" fill="#ffebe3"/>
+<text x="252" y="363" fill="#ac3923" font-size="19" font-weight="700">若语言检查通过，再报告交付违规</text>
+<text x="708" y="108" fill="#006e62" font-size="21" font-weight="700">启用 DMA 地址转换</text>
+<rect x="492" y="134" width="432" height="58" rx="10" fill="#daf4ed"/>
+<text x="708" y="171" fill="#006e62" font-size="19" font-weight="700">设备提交旧设备地址 d</text>
+<path d="M708 192v35m-6 -6l6 7 6 -7" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="492" y="230" width="432" height="58" rx="10" fill="#daf4ed"/>
+<text x="708" y="267" fill="#006e62" font-size="19" font-weight="700">按写权限查找映射，授权已撤销</text>
+<path d="M708 288v35m-6 -6l6 7 6 -7" fill="none" stroke="#496378" stroke-width="2.5"/>
+<rect x="492" y="326" width="432" height="58" rx="10" fill="#ffebe3"/>
+<text x="708" y="363" fill="#ac3923" font-size="19" font-weight="700">拒绝请求，未写入 RAM</text>
+</svg>
