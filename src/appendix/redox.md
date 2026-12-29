@@ -12,16 +12,27 @@ provenance 和本目录的机器描述。每个模块都核对命中数。libtes
 
 | 阶段 | 命令 | 已验证的行为 |
 | --- | --- | --- |
+| 通用整数 | `./kmiri.sh integer` | 1 项，整数类型宏 |
 | 内存图 | `./kmiri.sh memory` | 2 项，合并相邻、重叠和重复区间，保留不同种类 |
 | 设备树 | `./kmiri.sh dtb` | 12 项，地址翻译、边界拒绝和保留区解析 |
 | 串口参数 | `./kmiri.sh uart` | 4 项，Meson 兼容串、时钟选择和分频 |
 | 调度策略 | `./kmiri.sh scheduler` | 1 项，模拟两个 CPU 的工作窃取，核对队列和阻塞任务 |
+| AArch64 CPU 拓扑 | `./kmiri.sh topology` | 3 项，MPIDR 解析、掩码及启动 CPU 描述 |
+| AArch64 PSCI | `./kmiri.sh psci` | 1 项，检查设备树指定的调用方式 |
+| RMM | `./kmiri.sh rmm-x86`、`./kmiri.sh rmm-riscv` | 1 + 3 项，x86-64 与 Sv39、Sv48、Sv57 地址合法性 |
+| syscall | `./kmiri.sh sigabi` | 1 项，信号掩码，未开启 Loom |
 | 裸机 | `./kmiri.sh boot` | 内存、堆、单核切换、显式唤醒和定时器唤醒 |
 | 用户态 | `./kmiri.sh user` | 原生 kmain、引导页、元数据保护、系统调用和控制台，10 步 |
 
-四组共 19 个原有测试通过。x86-64 下另有一个通用整数宏测试，未纳入本轮。
-AArch64 的 PSCI 和拓扑共 4 项未接入。设备树样本来自上游 testdata，
-串口用例未触发 MMIO，工作窃取用例未启动第二个物理 CPU。
+按基点源码中的 `#[test]` 函数去重，内核 src 下 24 项通过，分为 x86-64
+目标 20 项和 AArch64 专属 4 项。另两个包有 5 项通过，三个包共 29 项。
+所有用例按模块过滤，均无需内核启动。AArch64 测试使用空的从核跳板符号区间，
+原有大小检查会拒绝它。RMM 在宿主目标上运行各架构地址计算。设备树样本来自
+上游 testdata，串口参数测试未触发 MMIO，工作窃取测试未启动第二个物理 CPU。
+
+表末两行各自启动一次内核，另行计数。上游 Makefile 的 test、test-gui、
+test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路径。
+其中 test-acid 默认列出 5 个基准，未计入单元测试。
 
 ## 裸机路径与判据
 
