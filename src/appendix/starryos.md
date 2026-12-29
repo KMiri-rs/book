@@ -1,11 +1,11 @@
 # StarryOS 的 KMiri 适配
 
-StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单核板](arceos.md)。
+StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的 KMiri 板](arceos.md)。
 主核完成初始化后，可以直接运行 StarryOS 内核白盒测试。要验证进程管理，还要从
 根文件系统找到 `/init`，加载 ELF，创建 PID 1，再让进程通过系统调用或异常回到内核。
 仅看到 `Primary CPU 0 init OK.` 还无法判断 StarryOS 的进程管理是否工作。
 
-本文记录 TGOSKits 的 `adapt/starryos` 分支（`7b0010a6e`）和 KMiri 的
+本文记录 TGOSKits 的 `adapt/starryos` 分支（`4ba3d4c8f`）和 KMiri 的
 `79754ad52`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
 
 ## 测试结果
@@ -32,7 +32,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 | 路径 | 实际入口与证据 | 当前状态 |
 | --- | --- | --- |
 | PID 1 系统测试 | `starryos` 二进制装载用例 ELF，核对系统调用、异常和进程终止状态 | 上述两项通过 |
-| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一至第五阶段分别通过 35、77、89、59、57 项，合计分批通过 317/323 项 |
+| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一至第六阶段分别通过 35、77、89、59、57、6 项，累计分批通过 323/323 项 |
 | 宿主组件测试 | Rust 测试框架对单独模块执行断言 | 可用于定位问题，不计入整核结果 |
 
 ### axtest_kernel 测什么
@@ -57,7 +57,7 @@ make -C kmiri starryos TEST=axtest-alloc
 | --- | --- | --- |
 | `nested_scope_keeps_the_outer_count` | 外层分配一次后进入内层，内层计数为 0，外层仍为 1 | 通过 |
 | `deallocations_are_counted_separately_from_allocations` | 作用域内分配并释放时计数为 1/1，持有到作用域结束时为 1/0 | 通过 |
-| `scope_ending_on_one_cpu_keeps_counting_on_another` | 一个 CPU 结束审计时，另一 CPU 继续计数 | 未选取，单核上会直接返回 |
+| `scope_ending_on_one_cpu_keeps_counting_on_another` | 一个 CPU 结束审计时，另一 CPU 继续计数 | 第六阶段双核通过，单核上会直接返回 |
 
 ### 从内核启动到 KTAP 报告
 
@@ -65,7 +65,7 @@ make -C kmiri starryos TEST=axtest-alloc
    指定 RISC-V 裸机目标，启用 `axtest` 特性和 `--cfg axtest`。
    测试目标携带 `cfg(test)`，通过 `include!("root.rs")` 编入内核和模块内测试，
    同时避免在库中重复生成内核符号。特性还打开了分配审计和故障注入支持。
-2. `miri_start` 经 ArceOS 单核板进入 `ax_runtime::rust_main`。内核初始化
+2. `miri_start` 经 ArceOS 的 KMiri 板进入 `ax_runtime::rust_main`。内核初始化
    buddy-slab 分配器、地址空间、调度和中断，解包 newc 归档，默认建立内存根，块测试选择 ext4 根。
    KMiri 为内核映像结束地址 `_ekernel` 提供布局符号，供模块代码取址。
 3. 原生入口由 `#[axtest::tests]` 生成。KMiri 的测试入口调用同一个
@@ -89,14 +89,14 @@ AXTEST_SUMMARY pass=2 fail=0 skip=0 total=2
 AXTEST_SUITE_OK
 ```
 
-原生 RISC-V 与 KMiri 配置均通过了该目标的类型检查。多核交错执行和覆盖率采集尚未验证。
+原生 RISC-V 与 KMiri 配置均通过了该目标的类型检查。第六阶段验证了双核交错执行，未采集代码覆盖率。
 
 ## axtest_kernel 的适配进度与优先级
 
-**323 项中已在 KMiri 分批通过 317 项（98.14%）。剩余 5 项依赖多核，1 项依赖可寻址的内核代码页。**
+**323 项均已在 KMiri 分批通过（100%）。前五阶段在单核上通过 317 项，第六阶段在双核上通过 6 项。**
 上面的 KTAP 计划 `1..2` 只统计筛选后的用例。两个 PID 1 系统用例另计。
 
-统计基于 TGOSKits `7b0010a6e` 的 `riscv64gc-unknown-none-elf` 目标，启用
+统计基于 TGOSKits `4ba3d4c8f` 的 `riscv64gc-unknown-none-elf` 目标，启用
 `axtest` 特性和 `cfg(axtest)`。分别对原生和 KMiri 配置做 Rust 宏展开，
 按完整模块路径和函数名核对 `.axtest_array` 中的描述符。两份名单完全相同，
 共涉及 15 个顶层模块、75 个直接注册测试的模块。切换架构或特性后需重新统计。
@@ -105,15 +105,17 @@ AXTEST_SUITE_OK
 
 | 适配阶段 | 测试模块 | 测试数量 | 适配数量 | 适配比例 | UB 数量 | 未适配原因 |
 | --- | --- | ---: | ---: | ---: | ---: | --- |
-| 第一阶段 | 分配审计、VMA、页面索引、内存对象、地址选择、页帧管理 | 36 | 35 | 97.22% | 1 | 1 项跨核分配审计在单核上提前返回 |
+| 第一阶段 | 分配审计、VMA、页面索引、内存对象、地址选择、页帧管理 | 35 | 35 | 100% | 1 | — |
 | 第二阶段 | 写时复制、共享映射、文件描述符、管道 | 77 | 77 | 100% | 2 | — |
-| 第三阶段 | 地址空间、进程、线程、系统调用 | 91 | 89 | 97.80% | 1 | 2 项需要 CPU 1 并发读取或持有活动地址空间 |
+| 第三阶段 | 地址空间、进程、线程、系统调用 | 89 | 89 | 100% | 1 | — |
 | 第四阶段 | futex、epoll、定时器、伪文件系统 | 59 | 59 | 100% | 1 | — |
-| 第五阶段 | 内存访问与映射、换页、DRM、eBPF、perf、内核钩子、块设备、ext4 重新挂载 | 60 | 57 | 95.00% | 4 | 2 项 perf 测试依赖 CPU 1，1 项内核文本修补需要可寻址的指令页 |
-| **合计** | **15 个顶层模块** | **323** | **317** | **98.14%** | **9** | **5 项依赖多核，1 项依赖内核代码页** |
+| 第五阶段 | 内存访问与映射、换页、DRM、eBPF、perf、内核钩子、块设备、ext4 重新挂载 | 57 | 57 | 100% | 4 | — |
+| 第六阶段 | 跨核分配审计、地址空间快照、空闲 CPU、perf 组事件、内核文本修补 | 6 | 6 | 100% | 2 | — |
+| **合计** | **15 个顶层模块** | **323** | **323** | **100%** | **11** | **—** |
 
 每项测试只计一次，实际执行目标断言并通过才计入适配数量。第三阶段最初尝试的 92 项中，
-可写 ext4 重新挂载在第五阶段通过，因此该用例的测试数量和适配数量都归入第五阶段。
+可写 ext4 重新挂载归入第五阶段，另外 2 项跨核用例归入第六阶段。
+第六阶段还包括第一阶段推迟的跨核审计和第五阶段推迟的 2 项 perf、1 项文本修补。
 
 UB 按首次暴露问题的阶段和独立根因计数，包含接入分配审计时的打印回调问题、
 适配代码和测试夹具中的 UB。启动及 PID 1 路径的 3 处 UB、组件单测发现的 1 处
@@ -306,7 +308,7 @@ make -C kmiri starryos TEST=axtest-phase3
 健壮锁测试验证了等待者标志、比较成功与失败、只读和未映射页返回
 `Fault`，以及零页保持不变。该路径不补页，也未验证跨页复制或多核争用。
 
-下列三项在第三阶段尝试运行时受阻。第五阶段已补齐可写 ext4 根，前两项仍依赖多核。
+下列三项在第三阶段尝试运行时受阻。第五阶段已补齐可写 ext4 根，第六阶段已在双核上通过前两项。
 
 | 用例 | 实际阻塞原因 |
 | --- | --- |
@@ -406,14 +408,62 @@ ArceOS 的 KMiri 软件控制器提供一条队列，在内存中复制数据，
 请求提交、完成回收、分区探测和 ext4 挂载均由内核执行。该路径不访问宿主块设备，
 也没有验证真实 VirtIO 描述符链、硬件 DMA 或外部中断。
 
-#### 尚未计入的 6 项
+### 第六阶段的运行方法与结果
 
-| 前置条件 | 用例 | 当前限制 |
-| --- | --- | --- |
-| 跨核审计 | `scope_ending_on_one_cpu_keeps_counting_on_another` | 单核提前返回 |
-| 跨核地址空间 | `memory_owner_replacement_preserves_pinned_snapshot`、`idle_cpu_cycle_rejection_retains_active_mm` | 需要 CPU 1 并发读取或持有活动地址空间 |
-| 跨核 perf | `cpu_group_disable_waits_for_member_enable_publication`、`group_disable_cannot_split_group_enable` | 依赖 CPU 1 的亲和性和并发发布，未运行 |
-| 可寻址的内核代码页 | `kernel_text_patch_leaves_the_text_mapping_unchanged` | 实跑在 `mm/access.rs:1322` 查询函数映射时返回 `BadAddress`。MIR 函数没有对应的 RISC-V 指令页，无法验证原地修补前后的映射 |
+第五阶段结束时还有 6 项。第六阶段分 5 次启动双核内核，6 项均通过。
+下表记录每次启动从开始到测试结束时的 IPI 分发完成次数，包含内核初始化期间的中断。
+次数受交错影响，不作为固定期望值。
+
+| TEST | 通过数 | CPU 0 / CPU 1 处理的 IPI | 原始用例与验证内容 |
+| --- | ---: | ---: | --- |
+| `axtest-smp-alloc` | 1 | 0 / 3 | `scope_ending_on_one_cpu_keeps_counting_on_another` 验证两个核上的审计区间重叠，一个结束后另一个仍能计数 |
+| `axtest-smp-mm` | 1 | 0 / 4 | `memory_owner_replacement_preserves_pinned_snapshot` 验证 CPU 0 更换所有者时 CPU 1 持有的快照仍有效 |
+| `axtest-smp-idle` | 1 | 4 / 7 | `idle_cpu_cycle_rejection_retains_active_mm` 验证 CPU 1 下线请求被拒后保留活动地址空间 |
+| `axtest-smp-perf` | 2 | 4 / 10 | `cpu_group_disable_waits_for_member_enable_publication` 和 `group_disable_cannot_split_group_enable` 验证组停用和成员启用的发布顺序 |
+| `axtest-smp-text` | 1 | 0 / 6 | `kernel_text_patch_leaves_the_text_mapping_unchanged` 验证临时别名写入后原映射的权限、页大小和物理页保持不变 |
+
+```sh
+make -C kmiri starryos TEST=axtest-smp-alloc
+make -C kmiri starryos TEST=axtest-smp-mm
+make -C kmiri starryos TEST=axtest-smp-idle
+make -C kmiri starryos TEST=axtest-smp-perf
+make -C kmiri starryos TEST=axtest-smp-text
+```
+
+`axtest-phase6` 和 `axtest-smp` 均能选择这 6 项，未验证在一次启动中连续执行全部用例。
+本次还并行复跑了单核 `axtest-alloc` 的 2 项。双核编译产物单独放在
+`target/kmiri-starry/smp2`，避免不同 SMP 配置相互覆盖依赖。
+
+#### 双核启动与核间中断
+
+运行器设置 `SMP=2`，机器配置使用 `num_cpus = 2`、`switch_rate = 0.01`、
+`seed = 0`，Miri 种子也为 0，保留 Stacked Borrows。KMiri 在 MIR 基本块之间
+交错推进两个 hart，任务分配与调度仍由内核决定。一次固定种子的结果只覆盖本次交错。
+
+主核根据引导记录建立两个 CPU 区。板级 `cpu_boot` 经 `kern_miri_start_cpu`
+启动 CPU 1，后者在独立启动栈上安装自己的 CPU 区，再切到可恢复的引导上下文，
+经 `ax_plat::call_secondary_main` 进入 `rust_main_secondary`。当前任务、页表根、
+引导上下文和定时器使能状态按 hart 保存。IPI 经 `kern_miri_ipi_send` 投递，
+从统一的陷阱入口分发至内核处理程序。
+
+主核和从核的普通日志可能交错或延迟。测试入口在运行时初始化屏障之后检查 CPU 数，
+校验器同时要求 `KMIRI_SMP ready=2`、CPU 1 的 IPI 完成数非零以及完整的具名 KTAP 结果，
+避免单核提前返回被误计为通过。删除就绪标记、将 CPU 1 计数改成零或删除文本修补记录，
+校验器都会拒绝相应日志。
+
+#### 内核代码页的验证边界
+
+最初从 MIR 函数地址查询映射得到 `BadAddress`。现在由 rustc 将同一份
+`mm/text_target.rs` 交叉编译成 RISC-V 对象，用 `riscv64-linux-musl-objcopy`
+提取函数指令，经 initramfs 交给内核。内核分配页帧并建立只读可执行映射，
+用原有 `write_kernel_text` 创建可写且不可执行的别名。板级配置关闭了硬件地址翻译，
+因此在进入 `stop_machine` 前通过内核页表检查别名权限并取得对应的物理地址。
+
+原用例写回相同的四字节。为排除未写入也能通过的情况，KMiri 先经别名写入取反后的
+四字节，从原映射读回，再走原路径恢复，核对全部 18 字节和映射属性。
+本次观察到 `KMIRI_TEXT rx_bytes=18 alias_write_restored`。
+函数返回值断言执行的是同源 MIR。此结果覆盖单页映射、别名写入、跨核同步和撤销，
+不覆盖 RISC-V 机器码取指、硬件指令缓存一致性或跨页修补。
 
 ### 模块优先级
 
@@ -423,7 +473,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 
 | 优先级 | 顶层模块 | 注册数 | 主要验证内容 | 预计难度 |
 | --- | --- | ---: | --- | --- |
-| P0 | `alloc_audit_axtest` | 3 | 分配与释放审计，剩余 1 项需要多核 | 单核低，跨核高 |
+| P0 | `alloc_audit_axtest` | 3 | 分配与释放审计，其中 1 项需要双核 | 单核低，跨核高 |
 | P0 | `mm` | 121 | 虚拟内存、写时复制（COW）、页表和映射生命周期 | 中至高 |
 | P0 | `file` | 44 | 文件描述符、管道、epoll 和 timerfd | 中 |
 | P1 | `task` | 76 | 进程、线程、调度、futex 和定时器 | 中至高 |
@@ -492,7 +542,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 | 3 | 地址空间生命周期、进程、线程和系统调用 | 已分批通过 201 项 |
 | 4 | futex、epoll、定时器和伪文件系统 | 已分批通过 260 项 |
 | 5 | 内存策略、DRM、eBPF、perf、内核钩子及块设备 | 已分批通过 317 项 |
-| 6 | 多核执行和内核文本修补 | 剩余 6 项 |
+| 6 | 多核执行和内核文本修补 | 已分批通过 323 项 |
 
 遇到依赖硬件或并发行为的测试时，先核对实际执行的代码路径。只在满足前置条件、
 执行了目标断言后计入通过数。跨核分配审计在单核上会直接返回，就是一个例子。
@@ -517,15 +567,15 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 
 ## 原生内核与 KMiri 的差异
 
-| 环节 | StarryOS 原生 RISC-V 平台 | KMiri 单核板 | 覆盖范围 |
+| 环节 | StarryOS 原生 RISC-V 平台 | KMiri 板 | 覆盖范围 |
 | --- | --- | --- | --- |
 | 启动 | 固件、启动汇编和 someboot 交接 | `miri_start` 读引导记录，安装 CPU 本地数据，切到保留的启动栈 | 替换固件和早期汇编 |
 | 主核运行时 | `ax_runtime::rust_main` | 在同一函数中初始化分配器、地址空间、调度器、设备和中断 | 复用 ArceOS |
 | 分配与切栈 | buddy-slab 分配器，可使用带保护页的虚拟栈 | 32 MiB 物理池，原分配器向解释器登记对象，连续分配的栈绑定 KMiri 上下文 | 不验证虚拟栈保护页 |
-| CPU 和中断 | 测试配置使用四个 hart | 保留 SMP 编译路径，仅 CPU 0 上线，定时器经原 IRQ 分发 | 不验证跨核 IPI |
+| CPU 和中断 | 测试配置使用四个 hart | 默认单核，第六阶段双核，定时器和 IPI 经原 IRQ 分发 | 验证双核交错，未验证四核或真实并行 |
 | 地址空间 | SATP 指向 Sv39 根，硬件查表和缓存 | 内核建立三级页表，软件记录当前根并检查用户访问权限 | 无硬件 TLB 和 ASID |
 | 根文件系统 | 引导参数和宿主提供的 initramfs | 系统测试读取相同的 `quiet rdinit=/init`，由内核解包 newc 并选择内存根 | 不依赖块设备 |
-| 内核服务 | 原生链接段、动态调试、模块和设备 | 收集构造函数、作用域变量与跟踪点，调试输出走普通日志 | 不修补原生指令，不调用 C 模块打印回调 |
+| 内核服务 | 原生链接段、动态调试、模块和设备 | 收集构造函数、作用域变量与跟踪点，调试输出走普通日志 | 文本测试修补同源指令镜像，不执行机器码或 C 模块打印回调 |
 | 进程启动 | `init_candidates` 挂载伪文件系统，装载 ELF，创建初始线程 | 运行同一入口，使用用例 C 源码编译出的静态 ELF | 不使用宿主测试框架 |
 | 用户执行 | CPU 执行 ELF 中的 RISC-V 指令 | 在返回用户态的位置调用 `kern_miri_user_step`，按脚本发出操作 | 不执行 libc、打印语句和用户机器码 |
 | 设备 | 按平台提供串口、磁盘和网卡 | HAL 输出控制台，网络回环接口，块测试可用软件盘 | 无串口 TTY、外部网络、VirtIO 和硬件 DMA |
@@ -618,5 +668,7 @@ Attempted to kill init! exitcode=0x0000008b
 | DRM 文件清理夹具 | 移动 Box 后继续解引用旧驱动指针 | 夹具持有 Arc 并从中取得驱动指针，见 `9dc53e2a4` |
 | DRM 组合数组夹具 | 共享等待期间回调链表改写节点 | 用 UnsafeCell 包裹回调节点，见 `ac1f0c85e` |
 | DRM 组合链夹具 | 等待通知时对所有者的共享借用冻结了 fence 标志 | 单独允许内嵌 fence 的内部可变性，见 `c2b5b10d0` |
+| 双核 perf 回收任务上下文 | 远程释放从对象所在页向前探测 slab 页头，读取了未初始化对象数据 | 根据分配布局和大小类计算整块对齐的首地址，见 `52d8ee6f2` |
+| 内核文本映射的跨核 TLB 刷新 | 同步回调经整数存储后按位转回函数指针，丢失指针来源 | 用 `AtomicPtr` 发布回调并保留原有同步顺序，见 `63c5ff90f` |
 
 空注册表问题由组件级 Miri 回归发现。完整诊断保留在相应 TGOSKits 提交说明中。
