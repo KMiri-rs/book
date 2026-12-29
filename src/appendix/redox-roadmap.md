@@ -110,3 +110,9 @@
 在 `Redox/redoxfs` 中运行 `./kmiri.sh dir` 命中上游 `dir::test::test_append`，运行 `./kmiri.sh reopen` 命中新加的 `reopen_after_rename_and_delete`。每条命令要求恰好通过一项。两项均用 Tree Borrows、种子 0、std 和 log 特性，不启动内核，也无需挂载。第二项还通过原生 Rust 定向测试。
 
 8 MiB 的 DiskMemory 上创建目录和文件，重复创建返回 EEXIST 且可用块计数不变。跨块写入 13 字节并改名，首次重开检查旧名消失、新文件大小和内容，删除后再次重开检查 ENOENT。KMiri 在 256 MiB 中预留高端 128 MiB 供解释器分配磁盘和事务缓冲区。空间不足、服务进程与块设备另行验证。
+
+### 2B.2　空间不足和目录树变更（四项通过）
+
+在 `Redox/redoxfs` 分别运行 `./kmiri.sh empty`、`./kmiri.sh split`、`./kmiri.sh delete`。三个上游测试保留原断言，KMiri 使用 8 MiB 内存盘和固定时间，原生仍使用稀疏文件。分别检查空目录及 ENOENT、从零级拆分为一级 H-tree、删除最后一个目录项。
+
+新增 `./kmiri.sh space` 在只有 64 个额外块的内存盘上创建未提交文件，耗尽可分配块。检查 ENOSPC、事务回滚和重开后的空闲块计数，并确认文件未出现。该项原生与 KMiri 均通过。阶段 2B 合计通过 6 项，其中原有 4 项、新增 2 项。均未挂载，未经过文件服务或 Redox 内核。
