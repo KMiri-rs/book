@@ -98,3 +98,9 @@
 ### 0.2　固定本地来源（已完成，尚未构建发行版镜像）
 
 在 Redox 中执行 `python3 redox-os/scripts/kmiri-sources.py /绝对路径/新目录`。先初始化 relibc 的 dlmalloc-rs 和 openlibm 子模块。工具校验六份源码与父仓库指针一致，按提交导出，记录 `sources.json`，仅改导出树中的三份配方。工作区改动不会被打包。验证了内核导出树没有子仓库和 target，指定不存在的根目录时在创建输出前失败。对导出的内核执行 `cargo check --locked --offline --bin kernel --message-format=json`，编译产物记录指向导出的 Cargo.toml。尚未证明 Cookbook 已构建并使用三个成品。
+
+### 0.3　对照系统调用接口并同步内核
+
+从 GitHub 的 [redox-os/kernel master](https://github.com/redox-os/kernel/commit/6875d39e34c18c9be0730c878116767d1e573ba7) 合并 101 个提交，合并点为 `7fabd60a`。内核 syscall 从 0.9.4 更新到 0.10.0。原内核只分派六参数的 `SYS_OPENAT_INTO`，两个新调用方使用五参数的 `SYS_OPENAT_INTO2`。上游现有分派器从第三个参数的低 16 位取路径长度、按 `O_FCNTL_MASK` 取标志，第五个参数指定目标描述符。两个控制台用例均已切换，旧常量仍存在，旧入口不再分派。
+
+在 Redox 目录运行 `python3 tools/check-abi.py`。本次内核、relibc 锁定的 Git 版 0.10.0 与 RedoxFS 锁定的 0.9.5 在 x86_64 上的 22 项结果一致，涵盖调用号、错误码、根能力、时间与 scheme 队列的大小、偏移和操作码。该探针不执行 C 程序，也不证明所有 scheme 操作兼容。

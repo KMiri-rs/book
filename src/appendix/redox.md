@@ -103,5 +103,5 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 在聚合仓库执行 `python3 tool/port-neutral.py --kernel redox` 和
 `python3 tool/port-audit.py --kernel redox`。前者仅允许 user.rs 对接 Redox
 系统调用帧所需的寄存器字段。后者从本地 origin/master 与当前分支的共同祖先
-`b68957d4` 统计，因此也包括本轮之前的 RMM 示例改动。审计检查源码边界，
+`6875d39e` 统计，因此也包括本轮之前的 RMM 示例改动。审计检查源码边界，
 无法证明原生硬件运行等价。
