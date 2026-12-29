@@ -1,5 +1,7 @@
 # Redox 的 KMiri 适配
 
+下一阶段的仓库分工、依赖和验收条件见 [Redox 适配路线图](redox-roadmap.md)。
+
 内核从 Redox `f01a561d` 切出 `kmiri-kernel`。目标为 x86-64 单核，使用
 `nightly-2026-11-16` 和仓库内 KMiri。若工具链尚未安装 fork，在聚合仓库执行
 `(cd kmiri && ./miri install)`。构建脚本需要 NASM。
