@@ -129,3 +129,7 @@
 两行覆盖范围重叠。原始 `run-once` 检查预期文件时只移除 `bins_dynamic/`，因此 `unistd/write` 和 `unistd/pipe` 的动态版会比对输出，静态版只检查状态。`time/gettimeofday` 和 `sys_mman/mmap` 都只检查状态。Redox 条件排除依赖 expect 的 getpass。原始 C 用例执行数仍为 0。
 
 `unistd/write.c` 用标准输出写入 13 字节，期望文件为 `tests/expected/unistd/write.stdout`。Redox 的 `Sys::write` 检查描述符转换，再经 `redox_rt::sys::posix_write` 和信号包装调用 `syscall::write`。直接发出系统调用的 Rust 用户程序只能计为等价场景。
+
+### 1.1　Rust 控制台和首次任务退出（已通过）
+
+内核 `b058f721` 的 `./kmiri.sh program` 通过。见[用户程序与退出判据](redox.md#rust-用户程序)。匹配 relibc 原始 stdout 文件的 Rust 等价场景 1 项。新内核的 Kstack 析构会检查活动栈，`e422e224` 通过当前 KMiri 栈上一个局部变量的地址保留这一检查。单次回收已验证，重复申请与稳定页数仍需单独核对。
