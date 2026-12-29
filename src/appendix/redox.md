@@ -111,7 +111,7 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 
 从聚合仓库进入 Redox 执行 `./kmiri.sh program`。临时 Cargo 清单加载 `user-programs/redox/console.rs` 和 `kmiri-user`，独立内核的构建依赖保持不变。引导页与脚本共用，但系统调用由 Rust 程序根据返回结果发起。程序读取元数据中的能力编号和描述符，使用打开操作返回的 fd 1 写入 13 字节。输出与 relibc 的 `tests/expected/unistd/write.stdout` 一致，关闭后写入返回 EBADF。时间写入未映射页、只读页及横跨 0x1ff8 的缓冲区均返回 EFAULT。能力计数保持不变，跨页复制在前一页留下了已写入的前缀。
 
-65535 是测试结束信号。分派器返回 ENOSYS 后，适配层调用原生 `exit_this_context`。BSP 回到空闲上下文，检查任务已正常终止、不在运行且已脱离地址空间，移除无父进程的引导任务并检查弱引用失效。最后打印 `Redox program exit OK`。这里的观察者是 BSP，尚未执行用户态父进程的 wait。
+65535 是测试结束信号。分派器返回 ENOSYS 后，适配层调用原生 `exit_this_context`。BSP 回到空闲上下文，检查任务已正常终止、不在运行且已脱离地址空间，移除无父进程的引导任务并检查弱引用失效。再次启动同一程序，确认两次退出后占用帧数相等、唤醒列表为空，最后打印 `Redox program exit OK`。这里的观察者是 BSP，尚未执行用户态父进程的 wait。
 
 ## 移植审计
 
