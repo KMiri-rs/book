@@ -88,3 +88,9 @@
 ## 交付与回归
 
 每个阶段按行为提交，先更新对应 fork，再记录 Redox 的子模块指针和聚合仓库指针。对 UB 修复保留原始诊断、原因、修复分析及同参数复测结果。每次只运行受影响模块的定向用例和类型检查；修改机器接口时对 Redox 单独执行两项移植审计。涉及外部镜像、交互环境或挂载的测试保持独立，不因本地缺少环境而计为通过。
+
+## 实施记录
+
+### 0.1　独立工作区与构建前置条件（已完成）
+
+内核 `0f3bc50f` 排除三个独立 Cargo 工作区，解决 RedoxFS 从子目录构建时误入父工作区的问题。RedoxFS `7bd70e7` 修复无默认特性时的 alloc 导入和依赖 std 的磁盘后端。分别在 RedoxFS 运行 `cargo check --locked --lib --no-default-features` 以及追加 `--features std,log`，两者通过。内核 `1c29ce6d` 清理 RMM 和启动内存模块的未使用项，`cargo check --locked -p rmm --features kmiri` 和 `cargo check --locked --bin kernel` 通过，内核仍有既有警告。此处没有运行挂载服务。
