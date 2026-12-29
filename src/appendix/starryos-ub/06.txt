@@ -1,0 +1,53 @@
+error: Undefined Behavior: trying to retag from <8591918> for SharedReadOnly permission at alloc3002802[0x0], but that tag does not exist in the borrow stack for this location
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18
+    |
+453 |         unsafe { &*self.as_ptr().cast_const() }
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this error occurs as part of retag at alloc3002802[0x0..0x98]
+    |
+    = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
+    = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
+help: <8591918> was created by a SharedReadWrite retag at offsets [0x0..0x98]
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:302:28
+    |
+302 |         unsafe { transmute(r as *mut T) }
+    |                            ^
+help: <8591918> was later invalidated at offsets [0x0..0x98] by a Unique retag
+   --> components/ax-task/src/thread/pi_tree.rs:304:50
+    = note: this is on thread `unnamed-12`
+    = note: stack backtrace:
+            0: core::ptr::NonNull::<ax_task::thread::pi_tree::PiWaitNode>::as_ref::<'_>
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18: 453:46
+            1: ax_task::thread::pi_tree::PiWaitTree::first_entry::{closure#0}
+                at components/ax-task/src/thread/pi_tree.rs:249:34: 249:48
+            2: core::option::Option::<core::ptr::NonNull<ax_task::thread::pi_tree::PiWaitNode>>::map::<(ax_task::thread::pi_tree::PiWaitKey, ax_task::thread::pi_tree::PiDonation), {closure@ax_task::thread::pi_tree::PiWaitTree::first_entry::{closure#0}}>
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1165:29: 1165:33
+            3: ax_task::thread::pi_tree::PiWaitTree::first_entry
+                at components/ax-task/src/thread/pi_tree.rs:247:9: 258:11
+            4: ax_task::sched::system::task_system::pi::graph::<impl ax_task::runtime::TaskSystem>::insert_lock_waiter
+                at components/ax-task/src/sched/system/task_system/pi/graph.rs:307:65: 307:97
+            5: ax_task::sched::system::task_system::pi::operations::<impl ax_task::runtime::TaskSystem>::pi_mutex_lock_slow
+                at components/ax-task/src/sched/system/task_system/pi/operations.rs:180:41: 190:14
+            6: ax_task::runtime::sync::pi_mutex_lock_slow
+                at components/ax-task/src/runtime/sync/pi.rs:47:11: 47:66
+            7: ax_task::sync::mutex::PiMutexAlgorithm::<'_>::lock_contended
+                at components/ax-task/src/sync/mutex/mod.rs:192:13: 192:79
+            8: ax_task::sync::mutex::PiMutexAlgorithm::<'_>::lock_pi
+                at components/ax-task/src/sync/mutex/mod.rs:158:17: 158:45
+            9: ax_task::sync::mutex::MutexBackend::lock_pi
+                at components/ax-task/src/sync/mutex/mod.rs:423:9: 423:35
+            10: file::pipe::tests::pipe_wait_set_lock_remains_schedulable_like_linux_rt::{closure#0}::{closure#1}
+                at os/StarryOS/kernel/src/file/pipe.rs:1983:34: 1983:56
+            11: <{closure@os/StarryOS/kernel/src/file/pipe.rs:1981:24: 1981:31} as core::ops::FnOnce<()>>::call_once - shim(vtable)
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+            12: <alloc::boxed::Box<dyn core::ops::FnOnce() + core::marker::Send> as core::ops::FnOnce<()>>::call_once
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:2466:9: 2466:52
+            13: ax_task::thread::execution::thread_entry
+                at components/ax-task/src/thread/execution.rs:208:5: 208:12
+            14: ax_hal::context::TaskContext::init_stack::start
+                at components/axcpu/src/context/kmiri.rs:63:22: 63:29
+note: the last function in that backtrace got called indirectly due to this code
+   --> components/axcpu/src/context/kmiri.rs:67:12
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error

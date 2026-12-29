@@ -1,0 +1,31 @@
+error: Undefined Behavior: `ptr_offset_from_unsigned` called on two different pointers that are not both derived from the same allocation
+--> components/scope-local/src/item.rs:58:17
+ |
+ = note: Undefined Behavior occurred here
+ |
+ = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+ = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+ = note: this is on thread `unnamed-1`
+ = note: stack backtrace:
+         0: scope_local::item::Item::index
+             at components/scope-local/src/item.rs:58:18: 58:79
+         1: scope_local::scope::ScopeInner::slot_ptr
+             at components/scope-local/src/scope.rs:360:21: 360:33
+         2: scope_local::scope::Scope::get_mut_unlocked
+             at components/scope-local/src/scope.rs:281:25: 281:50
+         3: scope_local::item::LocalItem::<core::option::Option<starry_kernel::file::FileTableScope>>::scope_mut
+             at components/scope-local/src/item.rs:180:19: 180:52
+         4: starry_kernel::entry::init_candidates
+             at os/StarryOS/kernel/src/entry.rs:189:6: 189:36
+         5: main
+             at os/StarryOS/starryos/src/main.rs:115:5: 115:79
+         6: ax_std::os::arceos::modules::ax_runtime::ax_app_entry
+             at os/arceos/modules/axruntime/src/lib.rs:163:9: 163:15
+         7: ax_std::os::arceos::modules::ax_runtime::rust_main
+             at os/arceos/modules/axruntime/src/bootstrap.rs:296:5: 296:26
+note: the last function in that backtrace got called indirectly due to this code
+--> components/axcpu/src/context/kmiri.rs:36:26
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error

@@ -1,0 +1,49 @@
+error: Undefined Behavior: pointer not dereferenceable: pointer must point to some allocation, but got 0x3d268[noalloc] which is a dangling pointer (it has no provenance)
+--> components/axcpu/src/trap/mod.rs:130:4
+ |
+ = note: Undefined Behavior occurred here
+ |
+ = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+ = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+ = note: this is on thread `unnamed-12`
+ = note: stack backtrace:
+         0: ax_hal::trap::dispatch_page_fault
+             at components/axcpu/src/trap/mod.rs:130:5: 130:25
+         1: ax_hal::trap::page_fault_handler
+             at components/axcpu/src/trap/mod.rs:140:5: 140:37
+         2: ax_cpu::trap::call_page_fault_handler_with_parent_irqs
+             at components/axcpu/src/trap/mod.rs:154:19: 154:50
+         3: ax_cpu::arch::riscv64::uspace::kmiri::copy_pages::<{closure@ax_cpu::user::copy_to_user::{closure#0}}>
+             at components/axcpu/src/arch/riscv64/uspace/kmiri.rs:241:13: 241:93
+         4: ax_cpu::user::copy_to_user
+             at components/axcpu/src/arch/riscv64/uspace/kmiri.rs:203:5: 212:7
+         5: mm::access::UserAccess::<mm::access::Faultable>::copy_to_user::{closure#0}
+             at os/StarryOS/kernel/src/mm/access.rs:239:13: 243:14
+         6: mm::access::UserAccess::<mm::access::Faultable>::copy_to_user
+             at os/StarryOS/kernel/src/mm/access.rs:238:25: 244:11
+         7: <mm::access::UserMemoryProvider<'_> as starry_signal::VmIo>::write
+             at os/StarryOS/kernel/src/mm/access.rs:996:9: 997:42
+         8: starry_vm::vm_write_slice::<mm::access::UserMemoryProvider<'_>, pseudofs::usbfs::descriptor::UsbdevfsUrb>
+             at os/StarryOS/vm/src/lib.rs:77:5: 77:52
+         9: <*mut pseudofs::usbfs::descriptor::UsbdevfsUrb as starry_vm::VmMutPtr>::vm_write::<mm::access::UserMemoryProvider<'_>>
+             at os/StarryOS/vm/src/thin.rs:90:9: 90:78
+         10: <*mut pseudofs::usbfs::descriptor::UsbdevfsUrb as mm::access::VmMutPtr>::vm_write
+             at os/StarryOS/kernel/src/mm/access.rs:388:9: 388:60
+         11: pseudofs::usbfs::reap_tests::check_reap_writeback
+             at os/StarryOS/kernel/src/pseudofs/usbfs/mod.rs:2288:21: 2288:52
+         12: <fn() {pseudofs::usbfs::reap_tests::check_reap_writeback} as core::ops::FnOnce<()>>::call_once - shim(fn() {pseudofs::usbfs::reap_tests::check_reap_writeback})
+             at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+         13: <fn() {pseudofs::usbfs::reap_tests::check_reap_writeback} as core::ops::FnOnce<()>>::call_once - shim(vtable)
+             at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+         14: <alloc::boxed::Box<dyn core::ops::FnOnce() + core::marker::Send> as core::ops::FnOnce<()>>::call_once
+             at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:2466:9: 2466:52
+         15: ax_task::thread::execution::thread_entry
+             at components/ax-task/src/thread/execution.rs:208:5: 208:12
+         16: ax_hal::context::TaskContext::init_stack::start
+             at components/axcpu/src/context/kmiri.rs:63:22: 63:29
+note: the last function in that backtrace got called indirectly due to this code
+--> components/axcpu/src/context/kmiri.rs:67:12
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error

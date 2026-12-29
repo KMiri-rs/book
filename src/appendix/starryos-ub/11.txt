@@ -1,0 +1,50 @@
+error: Undefined Behavior: attempting a read access using <7631494> at alloc2670459[0x68], but that tag does not exist in the borrow stack for this location
+   --> os/StarryOS/kernel/src/compat/drm/display/mode_object.rs:87:9
+    |
+ 87 |         (*(*dev).driver).driver_features & (*dev).driver_features
+    |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this error occurs as part of an access at alloc2670459[0x68..0x6c]
+    |
+    = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
+    = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
+help: <7631494> was created by a SharedReadOnly retag at offsets [0x0..0x70]
+   --> os/StarryOS/kernel/src/compat/drm/session/event_cleanup.rs:306:41
+    |
+306 |                 let dev = drm_dev_alloc(&*driver, ptr::null_mut());
+    |                                         ^^^^^^^^
+help: <7631494> was later invalidated at offsets [0x0..0x70] by a Unique retag
+   --> os/StarryOS/kernel/src/compat/drm/session/event_cleanup.rs:313:30
+    |
+313 |                     _driver: driver,
+    |                              ^^^^^^
+    = note: this is on thread `unnamed-1`
+    = note: stack backtrace:
+            0: compat::drm::display::mode_object::device_features
+                at os/StarryOS/kernel/src/compat/drm/display/mode_object.rs:87:9: 87:41
+            1: compat::drm::display::mode_object::drm_core_check_feature
+                at os/StarryOS/kernel/src/compat/drm/display/mode_object.rs:95:30: 95:50
+            2: compat::drm::session::file::drm_file_free
+                at os/StarryOS/kernel/src/compat/drm/session/file.rs:163:12: 163:55
+            3: compat::drm::session::event_cleanup::tests::event_cleanup_survives_read_cancel_and_orphan_delivery::{closure#0}
+                at os/StarryOS/kernel/src/compat/drm/session/event_cleanup.rs:420:13: 420:38
+            4: compat::drm::session::event_cleanup::tests::event_cleanup_survives_read_cancel_and_orphan_delivery
+                at os/StarryOS/kernel/src/compat/drm/session/event_cleanup.rs:364:5: 364:22
+            5: axtest::executor::run_inline
+                at components/axtest/axtest/src/executor.rs:77:8: 77:17
+            6: axtest::AxTestInitBuilder::run_with_executor_name
+                at components/axtest/axtest/src/executor.rs:188:9: 188:28
+            7: axtest::AxTestInitBuilder::run_single_test
+                at components/axtest/axtest/src/executor.rs:196:36: 196:97
+            8: axtest::AxTestInitBuilder::run_tests
+                at components/axtest/axtest/src/executor.rs:308:26: 308:52
+            9: kmiri::main
+                at os/StarryOS/kernel/src/axtest_kernel.rs:63:23: 68:25
+            10: ax_runtime::ax_app_entry
+                at os/arceos/modules/axruntime/src/lib.rs:163:9: 163:15
+            11: ax_runtime::rust_main
+                at os/arceos/modules/axruntime/src/bootstrap.rs:296:5: 296:26
+note: the last function in that backtrace got called indirectly due to this code
+   --> components/axcpu/src/context/kmiri.rs:36:26
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error

@@ -653,22 +653,736 @@ Attempted to kill init! exitcode=0x0000008b
 
 ## 适配期间的未定义行为
 
-| 首次暴露位置 | 原因 | 修复与回归 |
-| --- | --- | --- |
-| 命令行解析 | 把指针按整数读取后再转回指针，丢失了分配来源 | 按启动协议区分命令行指针与归档物理地址，见 `92c9ea052` |
-| 伪文件系统取得当前文件系统上下文 | 从只覆盖对象头的共享引用计算后方数据指针 | 从整块分配的原始指针计算偏移，以 64 字节对齐数据验证读写，见 `d06615a3f` |
-| 为 PID 1 安装文件描述符表 | 对独立静态变量与链接段数组做跨分配指针相减 | 每个注册项保留唯一标识，按身份核对槽位，见 `334af7599` |
-| axtest 首次输出 KTAP 计划前 | 打印回调经整数存储并直接转换回函数指针，调用时缺少指针来源 | 用 `AtomicPtr<()>` 保存回调，见 `ad9a61ceb` |
-| 单独测试空注册表 | 零个槽位产生零字节布局，违反全局分配器约定 | 空表只保存对齐的悬空指针，不申请或释放存储，见 `aebeae45e` |
-| 管道等待队列的锁竞争 | PI 等待树缓存了从可变借用取得的指针，移动 `Box` 使其借用标签失效 | 由树单独持有最小节点，移除时提升后继，管道等待组 7 项通过，见 `57125529b` |
-| 文件描述符测试期间回收地址空间 | 从检查租约用的共享引用重建 `Box`，无法取得销毁整个对象所需的独占权限 | 租约归零后从拥有销毁权的句柄恢复创建时暴露的指针来源，文件描述符组 16 项通过，见 `22bfe59dd` |
-| 第三阶段新增的 KMiri 用户同步字读取 | 适配代码在不可变零页上构造 `&AtomicU32`，要求读写权限 | 普通读取只取对齐的值，通过写权限检查后才构造原子引用。线程调度组 10 项通过，见 `63c2e9596` |
-| USB 等时请求回写用户页时触发缺页 | 缺页回调经整数保存再按位转成函数指针，调用时丢失指针来源 | 用 `AtomicPtr<()>` 注册、交换和分发回调，usbfs 两项通过，见 `f5b698cad` |
-| DRM 同步与锁测试 | 用字段指针恢复整个 Arc，指针权限不覆盖引用计数 | 从保留的 Arc 原始指针注册和注销回调，见 `76ad58ed2` |
-| DRM 文件清理夹具 | 移动 Box 后继续解引用旧驱动指针 | 夹具持有 Arc 并从中取得驱动指针，见 `9dc53e2a4` |
-| DRM 组合数组夹具 | 共享等待期间回调链表改写节点 | 用 UnsafeCell 包裹回调节点，见 `ac1f0c85e` |
-| DRM 组合链夹具 | 等待通知时对所有者的共享借用冻结了 fence 标志 | 单独允许内嵌 fence 的内部可变性，见 `c2b5b10d0` |
-| 双核 perf 回收任务上下文 | 远程释放从对象所在页向前探测 slab 页头，读取了未初始化对象数据 | 根据分配布局和大小类计算整块对齐的首地址，见 `52d8ee6f2` |
-| 内核文本映射的跨核 TLB 刷新 | 同步回调经整数存储后按位转回函数指针，丢失指针来源 | 用 `AtomicPtr` 发布回调并保留原有同步顺序，见 `63c5ff90f` |
+StarryOS 适配共定位 **15 处独立 UB**。其中 3 处出现在启动或 PID 1 路径，
+1 处由组件单测发现，另 11 处由 `axtest_kernel` 暴露，与[各阶段适配汇总](#各阶段适配汇总)一致。
+统计包括共用组件、KMiri 适配代码和测试夹具。第 10 项在两个测试组各触发一次，
+因此下面共有 **16 份原始诊断**。
 
-空注册表问题由组件级 Miri 回归发现。完整诊断保留在相应 TGOSKits 提交说明中。
+| 案例 | 首次暴露阶段 | 失效机制 | TGOSKits 修复提交 |
+| --- | --- | --- | --- |
+| [01 引导记录中的命令行指针](#starry-ub-01) | 启动适配 | 指针来源 | `92c9ea052` |
+| [02 从对象头越界借用尾部数据](#starry-ub-02) | 启动路径 | 借用范围 | `d06615a3f` |
+| [03 用两个独立静态对象的地址计算槽位](#starry-ub-03) | PID 1 启动 | 分配边界 | `334af7599` |
+| [04 打印回调丢失函数指针来源](#starry-ub-04) | 第一阶段 | 函数指针 | `ad9a61ceb` |
+| [05 空注册表请求零字节分配](#starry-ub-05) | 组件单测 | 分配器契约 | `aebeae45e` |
+| [06 优先级继承等待树缓存失效的节点指针](#starry-ub-06) | 第二阶段 | 所有权转移 | `57125529b` |
+| [07 从检查租约的共享引用恢复 Box](#starry-ub-07) | 第二阶段 | 销毁权限 | `22bfe59dd` |
+| [08 在不可变零页上构造原子引用](#starry-ub-08) | 第三阶段 | 访问权限 | `63c2e9596` |
+| [09 USB 回写触发缺页时无法调用处理函数](#starry-ub-09) | 第四阶段 | 函数指针 | `f5b698cad` |
+| [10 从 fence 回调字段恢复整个 Arc](#starry-ub-10) | 第五阶段 | 借用范围 | `76ad58ed2` |
+| [11 文件清理时读取移动前的驱动指针](#starry-ub-11) | 第五阶段测试夹具 | 所有权转移 | `9dc53e2a4` |
+| [12 等待回调期间改写链表链接](#starry-ub-12) | 第五阶段测试夹具 | 内部可变性 | `ac1f0c85e` |
+| [13 等待组合链重挂时修改 fence 标志](#starry-ub-13) | 第五阶段测试夹具 | 内部可变性 | `c2b5b10d0` |
+| [14 跨核释放时把对象数据当作 slab 页头](#starry-ub-14) | 第六阶段 | 未初始化读取 | `52d8ee6f2` |
+| [15 撤销内核映射时丢失跨核回调来源](#starry-ub-15) | 第六阶段 | 函数指针 | `63c5ff90f` |
+
+**如何读诊断。** 每例先列出修复前的原始报错和位置，再给出完整输出。
+行号、分配编号和借用标签来自当次运行。若栈顶在 Rust 标准库，沿回溯找到第一个内核调用点，
+再对照标签的创建范围和失效位置。涉及借用的结论以当次 Miri 的 Stacked Borrows 模型为准。
+第 05 项保留了错误之前的警告，第 14 项的完整内存转储单独提供压缩文件。
+
+**如何运行最小 PoC。** 每段 Rust 代码独立复现一条错误的内存操作，省略内核启动和设备依赖。
+只在 Miri 中运行这些故意含有 UB 的示例。将任意一段保存为 `/tmp/poc.rs`，
+在聚合仓库根目录使用已构建的解释器和匹配的宿主 Miri sysroot 执行以下命令。
+
+```sh
+toolchain=$(rustup show active-toolchain | cut -d' ' -f1)
+export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib:${LD_LIBRARY_PATH:-}"
+tgoskits/target/kmiri-tools/release/miri \
+    --sysroot "${XDG_CACHE_HOME:-$HOME/.cache}/miri/$toolchain" \
+    --edition=2024 -Zmiri-seed=0 -Zmiri-permissive-provenance /tmp/poc.rs
+```
+
+15 个示例均已在 Miri 下触发相应类型的错误。复现时应比较违规操作和权限类型，
+无需匹配地址或编号。要检查内核修复，可在对应版本查看 `git -C tgoskits show <提交号>`，
+再用本章的启动命令运行相关组。第 14 项提交包含整块内存池的转储，查看代码时可加 `--format=`。
+
+<a id="starry-ub-01"></a>
+
+### 01 引导记录中的命令行指针
+
+**原始诊断输出**
+
+触发路径为加载内存根时的命令行解析。
+
+```text
+error: Undefined Behavior: constructing invalid value of type &[u8]: encountered a dangling reference (0x3fffffb0[noalloc] has no provenance)
+--> platforms/axplat-dyn/src/kmiri_boot.rs:28:34
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/01.txt}}
+```
+
+</details>
+
+**问题分析**
+
+解析 `rdinit` 前，`axplat_dyn::bootargs` 用引导记录第 8 个字构造字节切片。地址 `0x3fffffb0` 看似落在内存中，诊断却标为 `[noalloc]`。KMiri v1 在这里传入的是带来源的指针。按整数读出地址位后再构造指针，丢掉了访问字符串所需的来源。第 10 个字才是 initrd 的物理地址。
+
+**问题解决**
+
+修复提交 `92c9ea052`。用 `#[repr(C)]` 的 `BootPayload` 分别保存 `*const u8` 和物理地址，保留两个字段各自的长度。启动时一次发布记录，命令行直接从原指针构造切片，归档按物理地址映射。两条 PID 1 路径都要经过这里。
+
+**最小 PoC**
+
+示例用 `without_provenance` 明确表示只剩地址位。错误发生在构造切片时，无须读取第一个字节。
+
+```rust,ignore
+fn main() {
+    let arg = b'x';
+    let field = &arg as *const u8;
+    let bits = unsafe { (&raw const field).cast::<usize>().read() };
+    let p = std::ptr::without_provenance::<u8>(bits);
+    let _ = unsafe { std::slice::from_raw_parts(p, 1) };
+}
+```
+
+<a id="starry-ub-02"></a>
+
+### 02 从对象头越界借用尾部数据
+
+**原始诊断输出**
+
+触发路径为挂载伪文件系统时读取当前文件系统上下文。
+
+```text
+error: Undefined Behavior: trying to retag from <6426054> for SharedReadOnly permission at alloc2360538[0x8], but that tag does not exist in the borrow stack for this location
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/02.txt}}
+```
+
+</details>
+
+**问题分析**
+
+`ItemBox` 把 `Header` 和值放在同一块分配中。`Header::body` 从 `&Header` 计算值的位置，原诊断显示借用标签只覆盖 `[0x0..0x8]`，而 `Option<FsContextScope>` 从 `0x8` 开始。偏移算对了，头部借用仍无权访问后面的值。错误最终在 `NonNull::as_ref` 创建引用时暴露。
+
+**问题解决**
+
+修复提交 `d06615a3f`。由 `ItemBox::body` 从整块分配的原始指针计算值地址。头部引用只用于读取布局。初始化、读写和析构共用相同的偏移算法，使用 64 字节对齐的值检查头部填充。
+
+**最小 PoC**
+
+将对象缩成两个相邻的字段。从第一个字段派生的指针移到第二个字段后，创建引用就会触发重借用错误。
+
+```rust,ignore
+#[repr(C)]
+struct Slot { header: u64, value: u64 }
+
+fn main() {
+    let slot = Slot { header: 1, value: 42 };
+    let header = std::ptr::from_ref(&slot.header);
+    let _ = unsafe { &*header.wrapping_add(1) };
+}
+```
+
+<a id="starry-ub-03"></a>
+
+### 03 用两个独立静态对象的地址计算槽位
+
+**原始诊断输出**
+
+触发路径为`pid1-exit-thread` 加载 `/init` 后安装文件描述符表。
+
+```text
+error: Undefined Behavior: `ptr_offset_from_unsigned` called on two different pointers that are not both derived from the same allocation
+--> components/scope-local/src/item.rs:58:17
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/03.txt}}
+```
+
+</details>
+
+**问题分析**
+
+`LocalItem` 保留的静态描述符引用与链接段数组中的条目可以属于两次独立分配。即使两个描述符代表同一个注册项，`offset_from_unsigned` 仍要求两个不同的指针来自同一分配。调整相减顺序只能保证差值非负。
+
+**问题解决**
+
+修复提交 `334af7599`。每个声明拥有唯一的非零大小静态标识，两份描述符引用同一标识。连续布局先计算候选槽位并校验范围及标识，独立布局按标识查找。`#[used]` 保留注册项。回归用两个类型和初值都相同的变量检查槽位互不影响。
+
+**最小 PoC**
+
+两个静态对象的首字节相同。先按地址排序排除负差值，仍能复现跨分配相减。
+
+```rust,ignore
+fn main() {
+    static ITEM: u8 = 1;
+    static TABLE: [u8; 2] = [1, 2];
+    let a = &raw const ITEM;
+    let b = TABLE.as_ptr();
+    let (lo, hi) = if a < b { (a, b) } else { (b, a) };
+    let _ = unsafe { hi.offset_from_unsigned(lo) };
+}
+```
+
+<a id="starry-ub-04"></a>
+
+### 04 打印回调丢失函数指针来源
+
+**原始诊断输出**
+
+触发路径为`axtest-alloc` 首次打印 `AXTEST_BEGIN`。
+
+```text
+error: Undefined Behavior: pointer not dereferenceable: pointer must point to some allocation, but got 0x434f5[noalloc] which is a dangling pointer (it has no provenance)
+--> components/axtest/axtest/src/print.rs:30:4
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/04.txt}}
+```
+
+</details>
+
+**问题分析**
+
+`set_printer` 将函数指针转成 `usize` 存入 `AtomicUsize`。`_print` 读出整数并按位转换为函数指针。即使原子存取有正确的发布顺序，按位转换也无法恢复调用所需的来源。执行器在输出 KTAP 计划前已经失败。
+
+**问题解决**
+
+修复提交 `ad9a61ceb`。打印槽改用 `AtomicPtr<()>`。注册、替换和读取都传递指针，非空时才恢复原打印函数签名。回归要观察计划、具名结果和汇总，不能只看内核启动。
+
+**最小 PoC**
+
+保留原子槽和一次无参调用，去掉格式化与控制台。
+
+```rust,ignore
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+fn print_line() {}
+
+fn main() {
+    let slot = AtomicUsize::new(print_line as *const () as usize);
+    let bits = slot.load(Ordering::Acquire);
+    let print = unsafe { std::mem::transmute::<usize, fn()>(bits) };
+    print();
+}
+```
+
+<a id="starry-ub-05"></a>
+
+### 05 空注册表请求零字节分配
+
+**原始诊断输出**
+
+触发路径为`scope-local` 的 `registry_distinguishes_same_type`。
+
+```text
+error: Undefined Behavior: creating allocation with size 0
+   --> components/scope-local/src/scope.rs:302:41
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/05.txt}}
+```
+
+</details>
+
+**问题分析**
+
+测试镜像未保留注册段，`ScopeInner::new` 得到零个槽位。`Layout::array` 可以构造大小为零的布局，但把该布局交给全局分配接口违反其前置条件。诊断前的整数转指针警告和此次零字节分配错误需分开处理。
+
+**问题解决**
+
+修复提交 `aebeae45e`。空表保存满足槽位对齐要求的 `NonNull::dangling()`，创建和销毁都跳过分配器。非空表继续使用实际布局。空表回归同时覆盖构造和释放。
+
+**最小 PoC**
+
+只需长度为零的数组布局和一次 `alloc`。这里特意使用底层分配接口，容器通常已自行处理空布局。
+
+```rust,ignore
+use std::alloc::{Layout, alloc};
+
+fn main() {
+    let layout = Layout::array::<usize>(0).unwrap();
+    let _ = unsafe { alloc(layout) };
+}
+```
+
+<a id="starry-ub-06"></a>
+
+### 06 优先级继承等待树缓存失效的节点指针
+
+**原始诊断输出**
+
+触发路径为`axtest-pipe-wait` 的 `pipe_wait_set_lock_remains_schedulable_like_linux_rt`。
+
+```text
+error: Undefined Behavior: trying to retag from <8591918> for SharedReadOnly permission at alloc3002802[0x0], but that tag does not exist in the borrow stack for this location
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/06.txt}}
+```
+
+</details>
+
+**问题分析**
+
+插入 AVL 树前，代码从 `Box` 内容的可变借用取得 `NonNull` 并缓存为最小节点。随后移动 `Box` 时，新的独占借用使旧标签失效。查询优先级捐赠时又从缓存创建共享引用。诊断中同一范围先获得 `SharedReadWrite`，随后被 `Unique` 重借用覆盖。
+
+**问题解决**
+
+修复提交 `57125529b`。等待树单独拥有最小节点，其余节点保存在 AVL 树中。删除首项时提升后继，查询通过当前所有者借用节点。这样仍能直接访问首项，也消除了跨移动保存的裸指针。
+
+**最小 PoC**
+
+用 `Some(node)` 表示所有权移交。内存仍存活，失效的是移动前缓存的借用标签。
+
+```rust,ignore
+fn main() {
+    let mut node = Box::new(1_u32);
+    let cached = std::ptr::from_mut(&mut *node);
+    let tree = Some(node);
+    let _ = unsafe { &*cached };
+    drop(tree);
+}
+```
+
+<a id="starry-ub-07"></a>
+
+### 07 从检查租约的共享引用恢复 Box
+
+**原始诊断输出**
+
+触发路径为`axtest-fd` 的 `installed_owner_retirement_closes_only_for_the_last_owner`。
+
+```text
+error: Undefined Behavior: trying to retag from <11485296> for Unique permission at alloc3197629[0x0], but that tag only grants SharedReadOnly permission for this location
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:1700:9
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/07.txt}}
+```
+
+</details>
+
+**问题分析**
+
+销毁地址空间前，`destroy_runtime_address_space` 通过共享引用检查 `active_leases`。随后把这个引用转成可变指针传给 `Box::from_raw`。租约为零说明没有 CPU 占用该地址空间，但读取计数的引用只携带共享权限，无法授权销毁整个对象。
+
+**问题解决**
+
+修复提交 `22bfe59dd`。保留唯一拥有销毁权的 `AddressSpaceHandle`。若租约仍在，返回 `Active`。归零后，从句柄用 `with_exposed_provenance_mut` 恢复创建时由 `Box::into_raw` 显式暴露过的指针，再回收一次。
+
+**最小 PoC**
+
+`owner` 是原始拥有者，`view` 只允许读取。将后者强制转换为可变指针不会授予独占权限。
+
+```rust,ignore
+fn main() {
+    let owner = Box::into_raw(Box::new(7_u64));
+    let view = unsafe { &*owner };
+    let p = std::ptr::from_ref(view).cast_mut();
+    drop(unsafe { Box::from_raw(p) });
+}
+```
+
+<a id="starry-ub-08"></a>
+
+### 08 在不可变零页上构造原子引用
+
+**原始诊断输出**
+
+触发路径为`axtest-thread-sched` 的 `robust_owner_death_preserves_concurrent_waiters`。
+
+```text
+error: Undefined Behavior: trying to retag from <wildcard> for SharedReadWrite permission at alloc2953842[0x0], but no exposed tags have suitable permission in the borrow stack for this location
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/sync/atomic.rs:2945:26
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/08.txt}}
+```
+
+</details>
+
+**问题分析**
+
+这是 KMiri 用户访存适配引入的问题。只读匿名映射可以指向不可变零页。原实现把页表翻译结果统一转为 `&AtomicU32`，即使随后只执行加载，创建这个含内部可变性的引用也需要可写权限。对 `0x11000` 发起的操作在返回预期写故障之前就触发了 UB。
+
+**问题解决**
+
+修复提交 `63c2e9596`。页表遍历返回地址。原单核路径在关中断期间执行对齐的普通读取，比较相等后检查写权限，再用原子比较交换复核当前值。回归覆盖只读写故障、未映射读取故障和零页不变。此处的单核读法不能直接推广到并发写入场景。
+
+**最小 PoC**
+
+把共享零页缩成不可变静态量。即便只请求 `Relaxed` 加载，`from_ptr` 也已经尝试取得共享读写权限。
+
+```rust,ignore
+use std::sync::atomic::{AtomicU32, Ordering};
+
+static ZERO: u32 = 0;
+
+fn main() {
+    let p = (&raw const ZERO).cast_mut();
+    let word = unsafe { AtomicU32::from_ptr(p) };
+    let _ = word.load(Ordering::Relaxed);
+}
+```
+
+<a id="starry-ub-09"></a>
+
+### 09 USB 回写触发缺页时无法调用处理函数
+
+**原始诊断输出**
+
+触发路径为`axtest-pseudofs-usb` 的 `iso_reap_writes_packet_results_to_user_memory_once`。
+
+```text
+error: Undefined Behavior: pointer not dereferenceable: pointer must point to some allocation, but got 0x3d268[noalloc] which is a dangling pointer (it has no provenance)
+--> components/axcpu/src/trap/mod.rs:130:4
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/09.txt}}
+```
+
+</details>
+
+**问题分析**
+
+USB 等时请求第一次向用户页回写时触发缺页。陷阱入口从整数槽恢复已注册的函数指针，在 `components/axcpu/src/trap/mod.rs` 调用时丢失来源。错误发生在进入缺页处理器之前，与 USB 分包内容无关。
+
+**问题解决**
+
+修复提交 `f5b698cad`。注册、取回旧处理器和分发全部改用 `AtomicPtr<()>`。空指针仍选择默认处理器。两项 usbfs 回归检查 URB 指针、长度、分包状态和缓冲区内容。
+
+**最小 PoC**
+
+移除设备与页表，只保留处理函数接收故障地址的调用。这里与第 04 项共享失效机制，但回调槽及修复位置不同。
+
+```rust,ignore
+fn fault(addr: usize) -> bool { addr != 0 }
+
+fn main() {
+    type Handler = fn(usize) -> bool;
+    let bits = fault as *const () as usize;
+    let handler = unsafe { std::mem::transmute::<usize, Handler>(bits) };
+    let _ = handler(4096);
+}
+```
+
+<a id="starry-ub-10"></a>
+
+### 10 从 fence 回调字段恢复整个 Arc
+
+**原始诊断输出**
+
+触发路径为`axtest-drm-sync` 与 `axtest-drm-lock`。
+
+`axtest-drm-sync`
+
+```text
+error: Undefined Behavior: trying to retag from <8986965> for SharedReadWrite permission at alloc3144684[0x0], but that tag does not exist in the borrow stack for this location
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/10-drm-sync.txt}}
+```
+
+</details>
+
+`axtest-drm-lock`
+
+```text
+error: Undefined Behavior: trying to retag from <10254837> for SharedReadWrite permission at alloc3554372[0x0], but that tag does not exist in the borrow stack for this location
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/10-drm-lock.txt}}
+```
+
+</details>
+
+**问题分析**
+
+`FenceCallbackRegistration` 用 `Arc::into_raw` 为回调保留一份强引用，却把 `waiter.callback.get()` 交给 fence。回调位于 `repr(C)` 对象首部，地址与等待者相同。第一份诊断显示字段指针的权限从 `0x10` 开始，回收强引用还需要访问位于 `0x0` 的引用计数。两组分别在唤醒等待者和竞争注销时触发同一问题。
+
+**问题解决**
+
+修复提交 `76ad58ed2`。注册和注销均从 `Arc::into_raw` 返回的原始指针转换出首字段地址。这样既满足回调 ABI，又保留恢复原强引用所需的来源。完成或成功注销的一方负责释放这份引用，两者不能重复回收。
+
+**最小 PoC**
+
+即使结构体只有一个字段，`Arc` 的引用计数仍在值之前。示例保留了一份强引用，却错误地从字段指针恢复它。
+
+```rust,ignore
+use std::{cell::UnsafeCell, sync::Arc};
+
+#[repr(C)]
+struct Waiter { callback: UnsafeCell<u32> }
+
+fn main() {
+    let waiter = Arc::new(Waiter { callback: UnsafeCell::new(0) });
+    let _owner = Arc::into_raw(Arc::clone(&waiter));
+    let field = waiter.callback.get();
+    drop(unsafe { Arc::from_raw(field.cast::<Waiter>()) });
+}
+```
+
+<a id="starry-ub-11"></a>
+
+### 11 文件清理时读取移动前的驱动指针
+
+**原始诊断输出**
+
+触发路径为`axtest-drm-event` 的 `event_cleanup_survives_read_cancel_and_orphan_delivery`。
+
+```text
+error: Undefined Behavior: attempting a read access using <7631494> at alloc2670459[0x68], but that tag does not exist in the borrow stack for this location
+   --> os/StarryOS/kernel/src/compat/drm/display/mode_object.rs:87:9
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/11.txt}}
+```
+
+</details>
+
+**问题分析**
+
+测试先从 `&*driver` 取得驱动指针交给 `drm_dev_alloc`，随后把拥有驱动的 `Box` 移入 `Files`。移动令旧标签失效。直到 `drm_file_free` 清理对象时，设备才经旧指针读取驱动字段，因此报错位置落在 `mode_object.rs`。
+
+**问题解决**
+
+修复提交 `9dc53e2a4`。由 `Files` 持有 `Arc<DrmDriver>`，使用 `Arc::as_ptr` 取得供设备读取的指针。夹具在文件清理完成前一直持有强引用，移动夹具不再重新声明对驱动的独占访问。
+
+**最小 PoC**
+
+`old.read()` 模拟延迟到清理阶段才进行的读取，驱动在读取之后才释放。
+
+```rust,ignore
+struct Files { driver: Box<u32> }
+
+fn main() {
+    let driver = Box::new(42);
+    let old = std::ptr::from_ref(&*driver);
+    let files = Files { driver };
+    let _ = unsafe { old.read() };
+    drop(files.driver);
+}
+```
+
+<a id="starry-ub-12"></a>
+
+### 12 等待回调期间改写链表链接
+
+**原始诊断输出**
+
+触发路径为`axtest-drm-event` 的 `composite_arrays_preserve_slots_errors_and_deadlines`。
+
+```text
+error: Undefined Behavior: not granting access to tag <9497555> because that would remove [SharedReadOnly for <9919141>] which is strongly protected (i.e. it is in use as a function argument)
+   --> os/StarryOS/kernel/src/compat/drm/runtime/list.rs:131:9
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/12.txt}}
+```
+
+</details>
+
+**问题分析**
+
+`Callback::wait(&self)` 的共享参数在调用期间受保护。工作线程通过 `list_splice_init` 改写内嵌 `DmaFenceCb` 的链接字段，写入会移除受保护的只读标签。fence 锁能串行化链表操作，但普通共享字段仍不能在这份借用存续期间被改写。
+
+**问题解决**
+
+修复提交 `ac1f0c85e`。只将回调节点放入 `UnsafeCell`，继续由 fence 锁同步写入。从完整回调对象派生首字段指针，通知时仍可访问其余字段。其余只读数据不需要放宽借用限制。
+
+**最小 PoC**
+
+把工作线程的摘链操作压缩为等待函数内的一次写入。共享参数仍在使用，单线程即可暴露冲突。
+
+```rust,ignore
+struct Callback { prev: usize }
+
+fn wait(cb: &Callback, link: *mut usize) {
+    unsafe { link.write(0) };
+    std::hint::black_box(cb.prev);
+}
+
+fn main() {
+    let mut cb = Callback { prev: 1 };
+    let link = &raw mut cb.prev;
+    wait(&cb, link);
+}
+```
+
+<a id="starry-ub-13"></a>
+
+### 13 等待组合链重挂时修改 fence 标志
+
+**原始诊断输出**
+
+触发路径为`axtest-drm-event` 的 `composite_chain_rearms_mixed_deep_members`。
+
+```text
+error: Undefined Behavior: not granting access to tag <12722070> because that would remove [SharedReadOnly for <12552995>] which is strongly protected (i.e. it is in use as a function argument)
+    --> os/StarryOS/kernel/src/compat/drm/sync/dma_fence.rs:381:27
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/13.txt}}
+```
+
+</details>
+
+**问题分析**
+
+观察者等待 `armed` 通知时，共享借用覆盖了整个 `FenceOwner`。组合链重挂成员时，`arm_ordinary_locked` 对内嵌 `DmaFence` 的标志字执行 `fetch_or`。第 12 项修复的是回调链表节点，这里被冻结的是另一个对象里的 fence 本体。
+
+**问题解决**
+
+修复提交 `c2b5b10d0`。将首字段改为 `UnsafeCell<DmaFence>`，保留原始布局和 fence 同步。等待者可以继续读取观察字段，重挂路径可以更新 fence 状态。原子操作仍负责并发同步。
+
+**最小 PoC**
+
+观察者只读取 `armed`，但传入的 `&Owner` 同时保护着普通字段 `flags`。把标志字地址当作原子指针不能解除这份保护。
+
+```rust,ignore
+use std::sync::atomic::{AtomicU32, Ordering};
+
+struct Owner { flags: u32, armed: bool }
+
+fn observe(owner: &Owner, flags: *mut u32) {
+    unsafe { AtomicU32::from_ptr(flags) }.fetch_or(1, Ordering::Relaxed);
+    std::hint::black_box(owner.armed);
+}
+
+fn main() {
+    let mut owner = Owner { flags: 0, armed: false };
+    let flags = &raw mut owner.flags;
+    observe(&owner, flags);
+}
+```
+
+<a id="starry-ub-14"></a>
+
+### 14 跨核释放时把对象数据当作 slab 页头
+
+**原始诊断输出**
+
+触发路径为`axtest-smp-perf` 的 `group_disable_cannot_split_group_enable`。
+
+以下两段分别取自首条报错和分配转储。
+
+```text
+error: Undefined Behavior: reading memory at alloc157233[0x15dd010..0x15dd014], but memory is uninitialized at [0x15dd010..0x15dd014], and this operation requires initialized memory
+--> memory/buddy-slab-allocator/src/slab/page.rs:157:29
+```
+
+```text
+alloc157233 (kernel allocator pool, size: 33554432, align: 4096) {
+    0x15dd010 │ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ __ │ ░░░░░░░░░░░░░░░░
+```
+
+[下载完整诊断与内存转储](starryos-ub/14.txt.gz)（gzip 约 6 MiB，解压约 238 MiB）。
+可用 `gzip -dc 14.txt.gz | less` 分页查看。
+
+**问题分析**
+
+另一 CPU 回收 `TaskContext` 时，远程释放路径从对象所在页向前寻找 slab 页头。多页 slab 只有首部存放页头，后续页可能从未初始化的对象字节开始。旧逻辑先读候选位置的 `slab_bytes`，再检查魔数。读这个字段本身就要求四个字节已经初始化。转储中 `0x15dd010` 处的 `__` 表示未初始化，不能当成零。
+
+**问题解决**
+
+修复提交 `52d8ee6f2`。释放入口保留原始 `Layout`，经 `dealloc_remote` 传给 `remote_free_object`。大小类决定 slab 占用的页数，buddy 分配器按整块大小对齐，因此可以将对象地址按整块大小向下对齐，直接取得首部。远程队列和通知位仍按原协议工作。组件回归特意选择第一页之后的对象。
+
+**最小 PoC**
+
+用两个 4 KiB 页表示一个 slab，首部的长度字段位于页内偏移 16。第二页相同位置属于对象区，读取它不需要真正启动第二个 CPU 就会失败。
+
+```rust,ignore
+use std::mem::MaybeUninit;
+
+fn main() {
+    let mut pages = [MaybeUninit::<u32>::uninit(); 2048];
+    pages[4].write(8192);
+    let _ = unsafe { pages[1024 + 4].assume_init() };
+}
+```
+
+<a id="starry-ub-15"></a>
+
+### 15 撤销内核映射时丢失跨核回调来源
+
+**原始诊断输出**
+
+触发路径为`axtest-smp-text` 的 `kernel_text_patch_leaves_the_text_mapping_unchanged`。
+
+```text
+error: Undefined Behavior: pointer not dereferenceable: pointer must point to some allocation, but got 0x2dca1[noalloc] which is a dangling pointer (it has no provenance)
+--> platforms/ax-plat/src/irq.rs:176:21
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include starryos-ub/15.txt}}
+```
+
+</details>
+
+**问题分析**
+
+撤销临时映射需要远程 TLB 刷新。`PlatIrqOps::run_on_cpu_sync` 在本核可直接调用传入的函数，跨核时却需要读取 `RUN_ON_CPU_SYNC`。旧实现把分发函数保存为整数，恢复后第一次间接调用即出现 `[noalloc]`。单核路径绕过该槽，因而没有暴露问题。
+
+**问题解决**
+
+修复提交 `63c5ff90f`。用 `AtomicPtr<()>` 保存 `RunOnCpuSync`，判空后按原签名恢复。未注册时仍返回 `Unsupported`，保留 Release 发布和 Acquire 读取。双核回归同时核对 CPU 1 的 IPI 处理记录、别名写入和原映射恢复。
+
+**最小 PoC**
+
+保留目标 CPU 参数和内层回调。失去来源的是外层分发函数，出错时尚未进入内层回调。
+
+```rust,ignore
+type CrossCall = unsafe fn(usize, fn());
+
+unsafe fn dispatch(_: usize, f: fn()) { f() }
+
+fn main() {
+    let bits = dispatch as *const () as usize;
+    let call = unsafe { std::mem::transmute::<usize, CrossCall>(bits) };
+    unsafe { call(1, || {}) };
+}
+```

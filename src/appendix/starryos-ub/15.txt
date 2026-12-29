@@ -1,0 +1,61 @@
+error: Undefined Behavior: pointer not dereferenceable: pointer must point to some allocation, but got 0x2dca1[noalloc] which is a dangling pointer (it has no provenance)
+--> platforms/ax-plat/src/irq.rs:176:21
+ |
+ = note: Undefined Behavior occurred here
+ |
+ = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+ = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+ = note: this is on thread `unnamed-1`
+ = note: stack backtrace:
+         0: <ax_plat::irq::PlatIrqOps as irq_framework::types::IrqOps>::run_on_cpu_sync
+             at platforms/ax-plat/src/irq.rs:176:22: 176:52
+         1: ax_hal::irq::run_on_cpu_sync
+             at platforms/ax-plat/src/irq.rs:130:5: 130:44
+         2: <ax_hal::cache::AxHalTlbShootdown as ax_hal::cache::TlbShootdown>::flush_remote
+             at os/arceos/modules/axhal/src/cache.rs:343:17: 347:18
+         3: ax_hal::cache::flush_tlb_range_on_cpus_with::<ax_hal::cache::AxHalTlbShootdown>
+             at os/arceos/modules/axhal/src/cache.rs:396:29: 396:70
+         4: ax_hal::cache::flush_tlb_range_all_cpus
+             at os/arceos/modules/axhal/src/cache.rs:264:5: 264:76
+         5: <fn(ax_memory_addr::VirtAddr, usize) -> core::result::Result<(), ax_hal::cache::TlbShootdownError> {ax_hal::cache::flush_tlb_range_all_cpus} as core::ops::FnMut<(ax_memory_addr::VirtAddr, usize)>>::call_mut - shim(fn(ax_memory_addr::VirtAddr, usize) -> core::result::Result<(), ax_hal::cache::TlbShootdownError> {ax_hal::cache::flush_tlb_range_all_cpus})
+             at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:166:5: 166:75
+         6: ax_mm::tlb::complete_tlb_gather_with::<ax_hal::cache::TlbShootdownError, fn(ax_memory_addr::VirtAddr, usize) -> core::result::Result<(), ax_hal::cache::TlbShootdownError> {ax_hal::cache::flush_tlb_range_all_cpus}, fn(ax_memory_addr::PhysAddr) {ax_mm::backend::alloc::dealloc_frame}>
+             at os/arceos/modules/axmm/src/tlb.rs:170:29: 170:65
+         7: ax_mm::tlb::TlbGather::finish
+             at os/arceos/modules/axmm/src/tlb.rs:81:9: 85:10
+         8: ax_mm::tlb::TlbQuarantine::commit
+             at os/arceos/modules/axmm/src/tlb.rs:120:15: 120:30
+         9: ax_mm::AddrSpace::finish_tlb_mutation::<()>
+             at os/arceos/modules/axmm/src/aspace.rs:613:13: 614:32
+         10: ax_mm::AddrSpace::unmap
+             at os/arceos/modules/axmm/src/aspace.rs:1088:9: 1088:52
+         11: ax_runtime::kernel_mapping::unmap_kernel_range
+             at os/arceos/modules/axruntime/src/kernel_mapping.rs:87:5: 89:28
+         12: mm::access::patch_kernel_text::<{closure@os/StarryOS/kernel/src/mm/access.rs:1212:41: 1212:46}>
+             at os/StarryOS/kernel/src/mm/access.rs:1182:9: 1182:78
+         13: mm::access::write_kernel_text
+             at os/StarryOS/kernel/src/mm/access.rs:1212:5: 1214:7
+         14: mm::access::tests::kernel_text_patch_leaves_the_text_mapping_unchanged::{closure#0}
+             at os/StarryOS/kernel/src/mm/access.rs:1362:9: 1362:45
+         15: mm::access::tests::kernel_text_patch_leaves_the_text_mapping_unchanged
+             at os/StarryOS/kernel/src/mm/access.rs:1322:5: 1322:22
+         16: axtest::executor::run_inline
+             at components/axtest/axtest/src/executor.rs:77:8: 77:17
+         17: axtest::AxTestInitBuilder::run_with_executor_name
+             at components/axtest/axtest/src/executor.rs:188:9: 188:28
+         18: axtest::AxTestInitBuilder::run_single_test
+             at components/axtest/axtest/src/executor.rs:196:36: 196:97
+         19: axtest::AxTestInitBuilder::run_tests
+             at components/axtest/axtest/src/executor.rs:308:26: 308:52
+         20: kmiri::main
+             at os/StarryOS/kernel/src/axtest_kernel.rs:68:23: 73:25
+         21: ax_runtime::ax_app_entry
+             at os/arceos/modules/axruntime/src/lib.rs:163:9: 163:15
+         22: ax_runtime::rust_main
+             at os/arceos/modules/axruntime/src/bootstrap.rs:296:5: 296:26
+note: the last function in that backtrace got called indirectly due to this code
+--> components/axcpu/src/context/kmiri.rs:36:26
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error
