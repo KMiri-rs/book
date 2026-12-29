@@ -5,7 +5,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 根文件系统找到 `/init`，加载 ELF，创建 PID 1，再让进程通过系统调用或异常回到内核。
 仅看到 `Primary CPU 0 init OK.` 还无法判断 StarryOS 的进程管理是否工作。
 
-本文记录 TGOSKits 的 `adapt/starryos` 分支（`fe959287f`）和 KMiri 的
+本文记录 TGOSKits 的 `adapt/starryos` 分支（`63c2e9596`）和 KMiri 的
 `79754ad52`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
 
 ## 测试结果
@@ -32,7 +32,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 | 路径 | 实际入口与证据 | 当前状态 |
 | --- | --- | --- |
 | PID 1 系统测试 | `starryos` 二进制装载用例 ELF，核对系统调用、异常和进程终止状态 | 上述两项通过 |
-| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一阶段 35/35、第二阶段 77/77 分批通过，共注册 323 项 |
+| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一阶段 35/35、第二阶段 77/77、第三阶段 89/92 分批通过，共注册 323 项 |
 | 宿主组件测试 | Rust 测试框架对单独模块执行断言 | 可用于定位问题，不计入整核结果 |
 
 ### axtest_kernel 测什么
@@ -93,10 +93,10 @@ AXTEST_SUITE_OK
 
 ## axtest_kernel 的适配进度与优先级
 
-**323 项中已在 KMiri 分批通过 112 项（34.67%），其余 211 项尚未验证。**
+**323 项中已在 KMiri 分批通过 201 项（62.23%），3 项受平台限制，119 项尚未验证。**
 上面的 KTAP 计划 `1..2` 只统计筛选后的用例。两个 PID 1 系统用例另计。
 
-统计基于 TGOSKits `fe959287f` 的 `riscv64gc-unknown-none-elf` 目标，启用
+统计基于 TGOSKits `63c2e9596` 的 `riscv64gc-unknown-none-elf` 目标，启用
 `axtest` 特性和 `cfg(axtest)`。分别对原生和 KMiri 配置做 Rust 宏展开，
 按完整模块路径和函数名核对 `.axtest_array` 中的描述符。两份名单完全相同，
 共涉及 15 个顶层模块、75 个直接注册测试的模块。切换架构或特性后需重新统计。
@@ -244,6 +244,58 @@ make -C kmiri starryos TEST=axtest-fd CASE=exec_snapshot_failure_is_fatal_instea
 同时 CPU 仍保留上一个用户地址空间。切回同一地址空间时，内核现在检查延迟借用标志，
 并继续核对租约和 CPU 活跃位。
 
+### 第三阶段的运行方法与结果
+
+从地址空间、进程、线程和系统调用中选出 92 项新增候选。**89 项分组通过，3 项在前置条件处失败。**
+单核名单只收录前者。第一阶段已经运行的 3 项 `syscall::mm::placement` 不重复计数。
+`task::futex`、`syscall::sync::futex` 和定时器留到第四阶段。
+
+| TEST | 通过数 | 核心断言 |
+| --- | ---: | --- |
+| `axtest-aspace` | 9 | 映射发布、等待 TLB 确认、缺页重试和回滚 |
+| `axtest-lifecycle-active` | 6 | 激活位图、根切换、退出期间的租约和回收许可 |
+| `axtest-lifecycle-fault` | 4 | 持有地址空间引用时处理缺页、重试与写入前填充 |
+| `axtest-lifecycle-reclaim` | 7 | 内存压力、工作集保护、延迟释放和最后一个所有者退出 |
+| `axtest-lifecycle-tag` | 4 | 地址空间标签容量、代际切换、耗尽与刷新回退 |
+| `axtest-process-id` | 10 | PID 身份、退出、僵尸进程和回收 |
+| `axtest-process-topology` | 10 | 进程组、会话、父子关系和孤儿进程接管 |
+| `axtest-process-state` | 8 | 记账、cgroup、内存所有权、资源限制和 ptrace |
+| `axtest-thread-sched` | 10 | 调度锁、中断状态、健壮锁所有者退出和分配失败 |
+| `axtest-thread-switch` | 3 | 用户上下文创建失败回滚与四种地址空间切换 |
+| `axtest-syscall-fs` | 5 | 管道容量、重开权限、pidfd 和文件写入权限 |
+| `axtest-syscall-mount` | 6 | 挂载关系变化、卸载和延迟分离 |
+| `axtest-syscall-task` | 7 | clone 发布、创建失败回滚与 wait 状态 |
+
+每行独立启动一次内核，核对 KTAP 计划、具名记录、汇总、关机和解释器退出码。
+13 组最终日志中均无失败或跳过。可以按组、按函数或按阶段选择测试。
+`axtest-phase3` 的选择结果已核对，未在一次启动中连续执行全部 89 项。
+
+```sh
+make -C kmiri starryos TEST=axtest-lifecycle-reclaim
+make -C kmiri starryos TEST=axtest-thread-sched CASE=robust_owner_death_preserves_concurrent_waiters
+make -C kmiri starryos TEST=axtest-phase3
+```
+
+**单核上的地址空间租约。** 5 项测试原先固定在 CPU 2 的位上申请租约，单核会先返回
+`InvalidCpu`。这些测试由当前线程控制租约的获取和释放，检查位图、TLB 义务和回收状态。
+测试现在选择 `min(2, cpu_num - 1)`，按相同编号核对完整位图（`c0008d363`）。
+在四核目标上仍使用 CPU 2。单核结果不覆盖远程 IPI 和硬件 TLB 刷新。
+
+**内核访问用户同步字。** RISC-V 的原始 nofault 入口依赖汇编。KMiri 在
+`components/axcpu/src/arch/riscv64/uspace/kmiri.rs` 中复用当前 Sv39 根，
+在单核关中断期间检查用户位和读写权限，对翻译后的物理页执行对齐的 32 位操作
+（`2d717cf90`）。比较不相等时只需读取，相等时再验证写权限并原子复核。
+健壮锁测试验证了等待者标志、比较成功与失败、只读和未映射页返回
+`Fault`，以及零页保持不变。该路径不补页，也未验证跨页复制或多核争用。
+
+下列三项均已尝试运行，未计入通过数，待第五阶段补齐平台能力后复验。
+
+| 用例 | 实际阻塞原因 |
+| --- | --- |
+| `memory_owner_replacement_preserves_pinned_snapshot` | 读取者要固定在 CPU 1，写入者在 CPU 0 同时发布新所有者。单核时辅助函数返回 false |
+| `idle_cpu_cycle_rejection_retains_active_mm` | 原断言要求多核，随后需要 CPU 1 保留地址空间并参与下线尝试 |
+| `writable_remount_preserves_concurrent_file_admission` | 原断言要求可写 ext4 根，当前根为 ramfs |
+
 ### 模块优先级
 
 `mm`、`task`、`file` 合计 241 项，占 74.6%。优先选择能在现有单核板上
@@ -318,7 +370,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 | --- | --- | ---: |
 | 1 | 分配审计、VMA、页面索引、内存对象、地址选择和页帧管理 | 已分批通过 35 项 |
 | 2 | COW、共享映射、文件描述符和管道 | 已分批通过 112 项 |
-| 3 | 地址空间生命周期、进程、线程和系统调用 | 约 200 项 |
+| 3 | 地址空间生命周期、进程、线程和系统调用 | 已分批通过 201 项 |
 | 4 | futex、epoll、定时器和伪文件系统 | 约 260 项 |
 | 5 | DRM、eBPF、块设备和多核同步 | 按平台能力逐项验证剩余用例 |
 
@@ -374,7 +426,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
    用当前任务的解释器上下文区分进程执行进度。系统调用号写入 `a7`，参数写入
    `a0..a5`，返回值交给下一步的 `expect` 检查。用户读写先检查当前页表的
    有效位、用户位和访问权限。缺页交给 StarryOS 的 `handle_user_page_fault`，
-   信号种类和退出状态由内核决定。成功读写目前要求单页恒等映射。
+   信号种类和退出状态由内核决定。用户脚本成功读写目前要求单页恒等映射。
 
 ## PID 1 系统测试的运行与判定
 
@@ -439,5 +491,6 @@ Attempted to kill init! exitcode=0x0000008b
 | 单独测试空注册表 | 零个槽位产生零字节布局，违反全局分配器约定 | 空表只保存对齐的悬空指针，不申请或释放存储，见 `aebeae45e` |
 | 管道等待队列的锁竞争 | PI 等待树缓存了从可变借用取得的指针，移动 `Box` 使其借用标签失效 | 由树单独持有最小节点，移除时提升后继，管道等待组 7 项通过，见 `57125529b` |
 | 文件描述符测试期间回收地址空间 | 从检查租约用的共享引用重建 `Box`，无法取得销毁整个对象所需的独占权限 | 租约归零后从拥有销毁权的句柄恢复创建时暴露的指针来源，文件描述符组 16 项通过，见 `22bfe59dd` |
+| 第三阶段新增的 KMiri 用户同步字读取 | 适配代码在不可变零页上构造 `&AtomicU32`，要求读写权限 | 普通读取只取对齐的值，通过写权限检查后才构造原子引用。线程调度组 10 项通过，见 `63c2e9596` |
 
 空注册表问题由组件级 Miri 回归发现。完整诊断保留在相应 TGOSKits 提交说明中。
