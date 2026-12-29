@@ -22,15 +22,16 @@ provenance 和本目录的机器描述。每个模块都核对命中数。libtes
 | AArch64 设备树 | `./kmiri.sh arm-dtb` | 1 项，嵌套总线中断域继承 |
 | AArch64 CPU 拓扑 | `./kmiri.sh topology` | 3 项，MPIDR 解析、掩码及启动 CPU 描述 |
 | AArch64 PSCI | `./kmiri.sh psci` | 1 项，检查设备树指定的调用方式 |
+| RMM 内存区域 | `./kmiri.sh rmm-areas` | 1 项，不连续物理内存区域的切分 |
 | RMM | `./kmiri.sh rmm-x86`、`./kmiri.sh rmm-riscv` | 1 + 3 项，x86-64 与 Sv39、Sv48、Sv57 地址合法性 |
 | syscall | `./kmiri.sh sigabi` | 1 项，信号掩码，未开启 Loom |
 | 裸机 | `./kmiri.sh boot` | 内存、堆、单核切换、显式唤醒和定时器唤醒 |
 | 用户态 | `./kmiri.sh user` | 原生 kmain、引导页、元数据保护、系统调用和控制台，12 步 |
 
 按上游 `6875d39e` 中启用的 `#[test]` 函数去重，内核 src 下 19 项，
-分为 x86-64 的 14 项和 AArch64 额外 5 项。另两个包共 5 项，合计 24 项。
+分为 x86-64 的 14 项和 AArch64 额外 5 项。另有 RMM 5 项和 syscall 1 项，合计 25 项。
 合并前为 29 项。上游调整了设备树和 UART 用例，注释掉的测试不计入。
-本次复测了 9 项通用设备树、1 项 AArch64 设备树、1 项 UART 和 1 项工作窃取。
+本次复测了 9 项通用设备树、1 项 AArch64 设备树、1 项 UART、1 项工作窃取和 1 项新增的 RMM 区域测试。
 所有用例按模块过滤，均无需内核启动。AArch64 测试使用空的从核跳板符号区间，
 原有大小检查会拒绝它。RMM 在宿主目标上运行各架构地址计算。设备树样本来自
 上游 testdata，串口参数测试未触发 MMIO，工作窃取测试未启动第二个物理 CPU。
