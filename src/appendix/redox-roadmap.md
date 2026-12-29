@@ -143,3 +143,26 @@
 `python3 tools/check-abi.py` 扩展到 47 个具名字段，三份 syscall 定义一致。新增项包括 Map 大小、偏移与保护位，Sqe/Cqe 中的标记、操作码和返回值布局，以及 OpenAt、Close、Cancel、Call、RespondRegular 和 RespondWithFd 的编号。出现差异时打印字段名和两侧值。
 
 RedoxFS 的 `src/mount/mod.rs` 仅在 Redox 目标启用 `mount/redox`，当前 Linux 无 FUSE 构建选择 stub。实际服务还依赖 `Socket::create`、`register_sync_scheme`、请求循环、libredox 和进程运行时。内存盘测试和 ABI 对照都未调用这个服务，不能据此认定内核已经能从 RedoxFS 打开文件。
+
+### 2A.2　三个 relibc 等价场景（已通过）
+
+在 Redox 目录分别执行 `./kmiri.sh program` 并追加下表中的 ID。每个 ID 运行两次任务，调度、缺页和文件操作进入原生内核。执行的是 KMiri Rust 程序，未链接 relibc。原始 C 和实际 relibc 平台实现各执行 0 项。
+
+| ID | 验证结果 |
+| --- | --- |
+| `relibc/unistd/write` | 两次各写入 13 字节，逐行比对原始 stdout 文件，关闭后 EBADF |
+| `relibc/time/gettimeofday` | CLOCK_REALTIME 成功，纳秒字段在范围内，按平台实现换算的微秒小于一百万 |
+| `relibc/sys_mman/mmap` | 在 0x200000000 起依次固定映射 1 页和 4 页，写入确定性字节，解除第二段的第二页后向该页复制返回 EFAULT，两侧内容保留且可改写，解除五页后首地址也返回 EFAULT |
+
+mmap 原程序打印的第二段长度为 3 页，实际请求 4 页。这里按实际参数验证，未复现 rand 和忽略结果的 madvise。管道用例需要 fork、继承和等待，仍未接入。
+
+### 4.1　从 auto-test 选择单项（首批已通过）
+
+在 Redox 目录运行 `python3 redox-os/scripts/kmiri-case.py relibc/unistd/write /新建的结果目录`。最后一个参数指定尚不存在的目录，产生 `result.json` 和 `console.log`。支持上表三个 ID 及以下两项。
+
+| ID | 上游版本与判据 |
+| --- | --- |
+| `acid/efault` | ACID `7bac8bcf` 的 `src/memory.rs`，向 fd 1 传入 0xdeadbeef 和 0xfeedface，返回 EFAULT |
+| `os-test/basic/time/clock_gettime` | Sortix `a9a7b87c` 的 `basic/time/clock_gettime.c`，单调时钟调用成功、秒非负、纳秒小于十亿且非负 |
+
+按 `config/auto-test.toml` 关联 runner 和两种配方，记录上游版本、输入、判据、种子、工具链、工作区状态、运行结果和日志。未知 ID 返回 2，1 秒超时试验记录失败和退出码 124，显式 `--skip 原因` 单独标记。首次验证中三个 ID 经 Python 运行器执行，ACID 和 mmap 直接使用相同的内核单项入口。五项都是等价场景，不统计为原始发行版测试。
