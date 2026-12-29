@@ -137,3 +137,9 @@
 ### 1.2　重复引导和回收（已通过）
 
 `./kmiri.sh program` 现在在同一次启动中依次运行两个任务。实测任务 2 和 3 均正常退出，退出后都占用 277 帧。每次打开前 fd 1 都返回 EBADF，随后都能重新分配、写入 13 字节并关闭。两次均检查任务的队列键、定时唤醒字段、本地和 IPI 唤醒列表、可运行数、地址空间与最后一个强引用。帧数比较使用第一次退出后的实测值，未硬编码 277。退出由 BSP 观察并回收，用户进程的父子关系与 wait 仍未覆盖。
+
+### 3.1　scheme 消息与映射参数对照（已通过，服务未接入）
+
+`python3 tools/check-abi.py` 扩展到 47 个具名字段，三份 syscall 定义一致。新增项包括 Map 大小、偏移与保护位，Sqe/Cqe 中的标记、操作码和返回值布局，以及 OpenAt、Close、Cancel、Call、RespondRegular 和 RespondWithFd 的编号。出现差异时打印字段名和两侧值。
+
+RedoxFS 的 `src/mount/mod.rs` 仅在 Redox 目标启用 `mount/redox`，当前 Linux 无 FUSE 构建选择 stub。实际服务还依赖 `Socket::create`、`register_sync_scheme`、请求循环、libredox 和进程运行时。内存盘测试和 ABI 对照都未调用这个服务，不能据此认定内核已经能从 RedoxFS 打开文件。
