@@ -138,17 +138,68 @@ VMA 压力测试保留了原循环次数，COW 索引测试在逐个插入 1,024
 
 ### 长循环暴露的两个解释器问题
 
-**宿主内存占用。** 长循环会反复创建借用标签。KMiri 在非交互运行时省去调试界面专用的函数名格式化，
-并在来源信息回收时清理不可达标签的诊断记录。交互式调试器仍保留标签的祖先信息。
-原始测试断言与 Stacked Borrows 访问检查均保留。见 KMiri `a99866b52`。
+第一阶段新增的 33 项测试中，**没有发现新的内核未定义行为（UB）**。
+此前接入分配审计时发现的打印回调指针来源丢失问题，见文末的未定义行为表。
+这次长循环暴露了两处 KMiri 资源管理问题，排查时首先要区分资源属于哪一层。
 
-**内核静态区耗尽。** `every_mutation_leaves_no_mergeable_neighbours` 在释放 VMA
-对象时进入分配器的 `lock_irqsave`，解释器报告 `resource exhaustion: there are no more free addresses in the address space`。
-跟踪静态地址发现，`Location::caller()` 为同一调用点反复生成 24 字节的只读常量。
-这些地址属于解释器为内核映像预留的静态区，归还堆对象无法释放它们。
-KMiri `79754ad52` 在为 `caller_location` 的结果分配地址和根标签之前复用相同只读常量。
-定向回归 `tests/pass/kmiri/caller-location-in-loop.rs` 检查同一位置的地址复用，
-并确认不同调用点仍报告正确的行号和文件名。原 VMA 用例在修复后完成全部 2,000 次变更尝试并通过。
+| 现象 | 消耗的资源 | 定位依据 | KMiri 修复 |
+| --- | --- | --- | --- |
+| 解释器常驻内存随循环增长 | 宿主机内存 | 不可达借用标签的诊断记录仍被保留 | `a99866b52` |
+| 内核释放对象时报告地址耗尽 | 模拟内核映像的静态地址空间 | 同一源码位置重复占用静态地址 | `79754ad52` |
+
+#### 借用标签的诊断历史为何持续增长
+
+VMA 和页面索引测试会反复借用长期存活的对象。为了在交互式调试器中展示借用关系，
+KMiri 会记录标签的创建、失效和保护事件，以及相应的函数名与源码位置。
+原实现在普通运行时也为每个新标签格式化函数名。即使来源信息垃圾回收（GC）
+已从借用栈清除不可达标签，分配对象的诊断历史仍保留相应事件。
+在 VMA 编辑组运行期间，单个解释器进程的常驻内存曾超过 5 GiB。
+
+修复后，KMiri 在启动时决定是否保留调试器所需的完整历史。
+普通运行省去调试界面专用的函数名格式化，并在 GC 时调用
+`AllocHistory::retain` 清理不可达标签的事件。交互式调试仍能追溯标签的祖先。
+在修复后的 VMA 压力用例中，观测到单个进程常驻内存约为 1.2～1.5 GiB。
+这些数据来自不同用例的运行采样，不能用来计算同一负载下的降幅。
+
+**如何确认借用检查仍然有效？** 使用 `-Zmiri-provenance-gc=1` 让解释器每个基本块
+都执行一次 GC，分别检查以下两个 KMiri 回归用例。
+
+- `tests/pass/protector-gc.rs` 正常退出，覆盖弱保护指针对应的分配已被释放的情况。
+- `tests/fail/stacked_borrows/fnentry_invalidation.rs` 如期报告非法读取，
+  并指出借用标签的创建位置和导致它失效的函数调用。这个预期错误来自解释器反例。
+
+#### 为什么释放堆对象时会耗尽静态地址空间
+
+从聚合仓库根目录单独运行触发问题的 VMA 合并测试。
+
+```sh
+make -C kmiri starryos TEST=axtest-vma CASE=every_mutation_leaves_no_mergeable_neighbours
+```
+
+修复前，解释器在 `GlobalAllocator::dealloc` 获取 IRQ 锁时停止。
+完整调用栈保存在 KMiri 提交 `79754ad52` 中，诊断开头如下。
+
+```text
+error: resource exhaustion: there are no more free addresses in the address space
+--> memory/ax-alloc/src/buddy_slab.rs:251:24
+```
+
+报错行执行的是 `self.heap_gate.lock_irqsave()`。这条调用路径使用
+`#[track_caller]` 获取调用位置。跟踪地址分配发现，rustc 反复求值
+`Location::caller()` 时，会为同一个调用点生成内容相同、分配标识不同的只读常量。
+在该 RISC-V 目标上，每份常量占 24 字节。KMiri 按新标识逐次分配永久地址，
+加上对齐和随机间隔，最终填满约 4 MiB 的静态数据区。释放内核堆对象只能归还堆空间。
+
+修复限定在使用 KMiri 配置并求值 `caller_location` 的路径。
+KMiri 先用 rustc 的 `reserve_and_set_memory_dedup` 复用内容相同的只读常量，
+再分配地址和根标签，保留指针偏移、不可变性与共享引用信息。
+可写对象和其他匿名常量沿用原有分配策略。
+
+回归用例 `tests/pass/kmiri/caller-location-in-loop.rs` 在旧版上无法通过地址复用断言。
+修复后，同一调用点循环 128 次复用地址，另一调用点仍返回不同的行号和正确的文件名。
+地址复用是该 KMiri 实现的行为，Rust 程序不能普遍依赖这一点。
+原 VMA 用例也完成了全部 2,000 次变更尝试，报告
+`AXTEST_SUMMARY pass=1 fail=0 skip=0 total=1`。
 
 ### 模块优先级
 
