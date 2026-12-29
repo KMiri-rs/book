@@ -116,3 +116,16 @@
 在 `Redox/redoxfs` 分别运行 `./kmiri.sh empty`、`./kmiri.sh split`、`./kmiri.sh delete`。三个上游测试保留原断言，KMiri 使用 8 MiB 内存盘和固定时间，原生仍使用稀疏文件。分别检查空目录及 ENOENT、从零级拆分为一级 H-tree、删除最后一个目录项。
 
 新增 `./kmiri.sh space` 在只有 64 个额外块的内存盘上创建未提交文件，耗尽可分配块。检查 ENOSPC、事务回滚和重开后的空闲块计数，并确认文件未出现。该项原生与 KMiri 均通过。阶段 2B 合计通过 6 项，其中原有 4 项、新增 2 项。均未挂载，未经过文件服务或 Redox 内核。
+
+### 2A.1　按 relibc 的 Makefile 清点候选程序
+
+在 `Redox/relibc/tests` 执行 `make -f Makefile.kmiri.mk`，可追加 `IS_STATIC=1` 或 `CASE=unistd/write`。选择不存在的名字会失败。该目标只展开原有清单，不构建和执行 C 程序。
+
+| Redox 配置 | 二进制路径 | 去重名称 | run 比对输出 | run 只查状态 | 交互 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 默认，包含部分静态变体 | 324 | 316 | 208 | 116 | 0 |
+| 纯静态 | 314 | 314 | 198 | 116 | 0 |
+
+两行覆盖范围重叠。原始 `run-once` 检查预期文件时只移除 `bins_dynamic/`，因此 `unistd/write` 和 `unistd/pipe` 的动态版会比对输出，静态版只检查状态。`time/gettimeofday` 和 `sys_mman/mmap` 都只检查状态。Redox 条件排除依赖 expect 的 getpass。原始 C 用例执行数仍为 0。
+
+`unistd/write.c` 用标准输出写入 13 字节，期望文件为 `tests/expected/unistd/write.stdout`。Redox 的 `Sys::write` 检查描述符转换，再经 `redox_rt::sys::posix_write` 和信号包装调用 `syscall::write`。直接发出系统调用的 Rust 用户程序只能计为等价场景。
