@@ -5,7 +5,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 根文件系统找到 `/init`，加载 ELF，创建 PID 1，再让进程通过系统调用或异常回到内核。
 仅看到 `Primary CPU 0 init OK.` 还无法判断 StarryOS 的进程管理是否工作。
 
-本文记录 TGOSKits 的 `adapt/starryos` 分支（`f5b698cad`）和 KMiri 的
+本文记录 TGOSKits 的 `adapt/starryos` 分支（`7b0010a6e`）和 KMiri 的
 `79754ad52`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
 
 ## 测试结果
@@ -32,7 +32,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 | 路径 | 实际入口与证据 | 当前状态 |
 | --- | --- | --- |
 | PID 1 系统测试 | `starryos` 二进制装载用例 ELF，核对系统调用、异常和进程终止状态 | 上述两项通过 |
-| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一阶段 35/35、第二阶段 77/77、第三阶段 89/92、第四阶段 59/59 分批通过，共注册 323 项 |
+| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一至第五阶段分别通过 35、77、89、59、57 项，合计分批通过 317/323 项 |
 | 宿主组件测试 | Rust 测试框架对单独模块执行断言 | 可用于定位问题，不计入整核结果 |
 
 ### axtest_kernel 测什么
@@ -66,7 +66,7 @@ make -C kmiri starryos TEST=axtest-alloc
    测试目标携带 `cfg(test)`，通过 `include!("root.rs")` 编入内核和模块内测试，
    同时避免在库中重复生成内核符号。特性还打开了分配审计和故障注入支持。
 2. `miri_start` 经 ArceOS 单核板进入 `ax_runtime::rust_main`。内核初始化
-   buddy-slab 分配器、地址空间、调度和中断，解包 newc 归档并建立内存根。
+   buddy-slab 分配器、地址空间、调度和中断，解包 newc 归档，默认建立内存根，块测试选择 ext4 根。
    KMiri 为内核映像结束地址 `_ekernel` 提供布局符号，供模块代码取址。
 3. 原生入口由 `#[axtest::tests]` 生成。KMiri 的测试入口调用同一个
    `init_kernel_test_services`，初始化 cgroup、stop_machine、陷阱处理和 epoll
@@ -93,10 +93,10 @@ AXTEST_SUITE_OK
 
 ## axtest_kernel 的适配进度与优先级
 
-**323 项中已在 KMiri 分批通过 260 项（80.50%），3 项受平台限制，60 项尚未验证。**
+**323 项中已在 KMiri 分批通过 317 项（98.14%）。剩余 5 项依赖多核，1 项依赖可寻址的内核代码页。**
 上面的 KTAP 计划 `1..2` 只统计筛选后的用例。两个 PID 1 系统用例另计。
 
-统计基于 TGOSKits `f5b698cad` 的 `riscv64gc-unknown-none-elf` 目标，启用
+统计基于 TGOSKits `7b0010a6e` 的 `riscv64gc-unknown-none-elf` 目标，启用
 `axtest` 特性和 `cfg(axtest)`。分别对原生和 KMiri 配置做 Rust 宏展开，
 按完整模块路径和函数名核对 `.axtest_array` 中的描述符。两份名单完全相同，
 共涉及 15 个顶层模块、75 个直接注册测试的模块。切换架构或特性后需重新统计。
@@ -288,13 +288,13 @@ make -C kmiri starryos TEST=axtest-phase3
 健壮锁测试验证了等待者标志、比较成功与失败、只读和未映射页返回
 `Fault`，以及零页保持不变。该路径不补页，也未验证跨页复制或多核争用。
 
-下列三项均已尝试运行，未计入通过数，待第五阶段补齐平台能力后复验。
+下列三项在第三阶段尝试运行时受阻。第五阶段已补齐可写 ext4 根，前两项仍依赖多核。
 
 | 用例 | 实际阻塞原因 |
 | --- | --- |
 | `memory_owner_replacement_preserves_pinned_snapshot` | 读取者要固定在 CPU 1，写入者在 CPU 0 同时发布新所有者。单核时辅助函数返回 false |
 | `idle_cpu_cycle_rejection_retains_active_mm` | 原断言要求多核，随后需要 CPU 1 保留地址空间并参与下线尝试 |
-| `writable_remount_preserves_concurrent_file_admission` | 原断言要求可写 ext4 根，当前根为 ramfs |
+| `writable_remount_preserves_concurrent_file_admission` | 原断言要求可写 ext4 根，当时使用 ramfs，第五阶段已通过 |
 
 ### 第四阶段的运行方法与结果
 
@@ -343,6 +343,59 @@ KMiri 的 RISC-V 适配层沿当前 Sv39 页表逐页翻译，关中断保护当
 原用例使用单页。补充验证临时将映射扩为两页，把 96 字节缓冲区放在第一页末尾前
 6 字节，跨页回写和读回的原断言均通过。该变体未保留在源码中，也未重复计数。
 以上结果不涉及真实 USB 控制器、GPU 或用户态指令执行。
+
+### 第五阶段的运行方法与结果
+
+前四阶段还剩 63 项。第五阶段按 13 组独立启动内核，通过其中 57 项。
+第三阶段受根文件系统限制的重新挂载测试在此计入一次。
+下表的组名加上 `axtest-` 即为 `TEST` 参数。
+
+| 组名 | 通过数 | 验证范围 |
+| --- | ---: | --- |
+| `access`、`swap`、`advice` | 2 + 3 + 2 | 内存访问、内存压缩换页、大页拆分与策略回滚 |
+| `mutation`、`page-cache` | 9 + 3 | 映射变更、文件页缓存、页表锁与中断状态 |
+| `drm-event`、`drm-lock`、`drm-sync`、`drm-wait` | 5 + 6 + 4 + 2 | 事件清理、组合 fence、锁、同步对象与等待超时 |
+| `ebpf`、`perf` | 5 + 5 | 探针读取、软件事件与回调 |
+| `hooks` | 4 | 共享内存、单核 stop_machine、tracepoint、vsock |
+| `block` | 7 | 块运行时读取 2 项、读写 4 项、可写 ext4 重新挂载 1 项 |
+
+```sh
+make -C kmiri starryos TEST=axtest-drm-event
+make -C kmiri starryos TEST=axtest-ebpf
+make -C kmiri starryos TEST=axtest-block
+make -C kmiri starryos TEST=axtest-block CASE=writable_remount_preserves_concurrent_file_admission
+```
+
+`axtest-drm` 可合选 17 项，`axtest-phase5` 可合选 57 项。未验证同一次启动连续执行
+全部 57 项。DRM 组使用内核的测试驱动，不需要 GPU。eBPF 读取内核地址时，
+原生的 nofault 汇编入口在解释器中不可用。axcpu 在 KMiri 下调用可报告故障的
+`kern_miri_copy`，用已复制长度判断本次读取是否完整。
+
+#### 如何确认块测试执行了读写
+
+内存根启动时，块测试找不到合适的设备会打印 `BLOCK_*_SKIPPED` 并返回成功。
+只检查 KTAP 会把六项全部误计为通过。运行器现在拒绝这种输出，还逐项检查读取设备、
+写入测试的功能记录，以及非零且相等的提交数与完成数。
+本次单块、多块、跨描述符和混合读写分别提交和完成了 19、5、5、12 个请求。
+
+选中块组或其中任意一项时，运行器用 e2fsprogs 的 `mke2fs` 在临时目录生成
+1 MiB 的 ext4 文件系统，封装为 MBR 磁盘并放入 newc 归档。内核通过
+`kmiri.scratch root=/dev/blk0p1 rw axtest.block_scratch=8:64` 选择磁盘根。
+启动时根分区可能自动扩展到盘尾，因此写入区放在 LBA 8 至 71，根分区从 LBA 72 开始。
+原有的分区保护、范围检查、写入后读回和恢复逻辑都保留。
+
+ArceOS 的 KMiri 软件控制器提供一条队列，在内存中复制数据，并用软件调用块中断处理程序。
+请求提交、完成回收、分区探测和 ext4 挂载均由内核执行。该路径不访问宿主块设备，
+也没有验证真实 VirtIO 描述符链、硬件 DMA 或外部中断。
+
+#### 尚未计入的 6 项
+
+| 前置条件 | 用例 | 当前限制 |
+| --- | --- | --- |
+| 跨核审计 | `scope_ending_on_one_cpu_keeps_counting_on_another` | 单核提前返回 |
+| 跨核地址空间 | `memory_owner_replacement_preserves_pinned_snapshot`、`idle_cpu_cycle_rejection_retains_active_mm` | 需要 CPU 1 并发读取或持有活动地址空间 |
+| 跨核 perf | `cpu_group_disable_waits_for_member_enable_publication`、`group_disable_cannot_split_group_enable` | 依赖 CPU 1 的亲和性和并发发布，未运行 |
+| 可寻址的内核代码页 | `kernel_text_patch_leaves_the_text_mapping_unchanged` | 实跑在 `mm/access.rs:1322` 查询函数映射时返回 `BadAddress`。MIR 函数没有对应的 RISC-V 指令页，无法验证原地修补前后的映射 |
 
 ### 模块优先级
 
@@ -420,7 +473,8 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 | 2 | COW、共享映射、文件描述符和管道 | 已分批通过 112 项 |
 | 3 | 地址空间生命周期、进程、线程和系统调用 | 已分批通过 201 项 |
 | 4 | futex、epoll、定时器和伪文件系统 | 已分批通过 260 项 |
-| 5 | DRM、eBPF、块设备和多核同步 | 按平台能力逐项验证剩余用例 |
+| 5 | 内存策略、DRM、eBPF、perf、内核钩子及块设备 | 已分批通过 317 项 |
+| 6 | 多核执行和内核文本修补 | 剩余 6 项 |
 
 遇到依赖硬件或并发行为的测试时，先核对实际执行的代码路径。只在满足前置条件、
 执行了目标断言后计入通过数。跨核分配审计在单核上会直接返回，就是一个例子。
@@ -432,7 +486,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 | 内核任务调度、阻塞与唤醒 | futex、pipe、epoll |
 | 虚拟时钟与定时器中断 | perf、timerfd、调度器 |
 | 多核执行、核间中断和跨核 TLB 失效通知 | stop_machine、跨核分配审计、页面回收 |
-| 块设备模型与独立测试盘 | 异步块读写、涉及磁盘的换页路径 |
+| 软件块设备与临时测试盘 | 已验证异步块读写，压缩换页用例不涉及磁盘 |
 
 ## 继续扩展系统测试
 
@@ -456,7 +510,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 | 内核服务 | 原生链接段、动态调试、模块和设备 | 收集构造函数、作用域变量与跟踪点，调试输出走普通日志 | 不修补原生指令，不调用 C 模块打印回调 |
 | 进程启动 | `init_candidates` 挂载伪文件系统，装载 ELF，创建初始线程 | 运行同一入口，使用用例 C 源码编译出的静态 ELF | 不使用宿主测试框架 |
 | 用户执行 | CPU 执行 ELF 中的 RISC-V 指令 | 在返回用户态的位置调用 `kern_miri_user_step`，按脚本发出操作 | 不执行 libc、打印语句和用户机器码 |
-| 设备 | 按平台提供串口、磁盘和网卡 | HAL 输出控制台，内存根，网络回环接口 | 无串口 TTY、外部网络、VirtIO 和 DMA |
+| 设备 | 按平台提供串口、磁盘和网卡 | HAL 输出控制台，网络回环接口，块测试可用软件盘 | 无串口 TTY、外部网络、VirtIO 和硬件 DMA |
 
 ## 从已有端口到 PID 1
 
@@ -542,5 +596,9 @@ Attempted to kill init! exitcode=0x0000008b
 | 文件描述符测试期间回收地址空间 | 从检查租约用的共享引用重建 `Box`，无法取得销毁整个对象所需的独占权限 | 租约归零后从拥有销毁权的句柄恢复创建时暴露的指针来源，文件描述符组 16 项通过，见 `22bfe59dd` |
 | 第三阶段新增的 KMiri 用户同步字读取 | 适配代码在不可变零页上构造 `&AtomicU32`，要求读写权限 | 普通读取只取对齐的值，通过写权限检查后才构造原子引用。线程调度组 10 项通过，见 `63c2e9596` |
 | USB 等时请求回写用户页时触发缺页 | 缺页回调经整数保存再按位转成函数指针，调用时丢失指针来源 | 用 `AtomicPtr<()>` 注册、交换和分发回调，usbfs 两项通过，见 `f5b698cad` |
+| DRM 同步与锁测试 | 用字段指针恢复整个 Arc，指针权限不覆盖引用计数 | 从保留的 Arc 原始指针注册和注销回调，见 `76ad58ed2` |
+| DRM 文件清理夹具 | 移动 Box 后继续解引用旧驱动指针 | 夹具持有 Arc 并从中取得驱动指针，见 `9dc53e2a4` |
+| DRM 组合数组夹具 | 共享等待期间回调链表改写节点 | 用 UnsafeCell 包裹回调节点，见 `ac1f0c85e` |
+| DRM 组合链夹具 | 等待通知时对所有者的共享借用冻结了 fence 标志 | 单独允许内嵌 fence 的内部可变性，见 `c2b5b10d0` |
 
 空注册表问题由组件级 Miri 回归发现。完整诊断保留在相应 TGOSKits 提交说明中。
