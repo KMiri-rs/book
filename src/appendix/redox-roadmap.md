@@ -94,3 +94,7 @@
 ### 0.1　独立工作区与构建前置条件（已完成）
 
 内核 `0f3bc50f` 排除三个独立 Cargo 工作区，解决 RedoxFS 从子目录构建时误入父工作区的问题。RedoxFS `7bd70e7` 修复无默认特性时的 alloc 导入和依赖 std 的磁盘后端。分别在 RedoxFS 运行 `cargo check --locked --lib --no-default-features` 以及追加 `--features std,log`，两者通过。内核 `1c29ce6d` 清理 RMM 和启动内存模块的未使用项，`cargo check --locked -p rmm --features kmiri` 和 `cargo check --locked --bin kernel` 通过，内核仍有既有警告。此处没有运行挂载服务。
+
+### 0.2　固定本地来源（已完成，尚未构建发行版镜像）
+
+在 Redox 中执行 `python3 redox-os/scripts/kmiri-sources.py /绝对路径/新目录`。先初始化 relibc 的 dlmalloc-rs 和 openlibm 子模块。工具校验六份源码与父仓库指针一致，按提交导出，记录 `sources.json`，仅改导出树中的三份配方。工作区改动不会被打包。验证了内核导出树没有子仓库和 target，指定不存在的根目录时在创建输出前失败。对导出的内核执行 `cargo check --locked --offline --bin kernel --message-format=json`，编译产物记录指向导出的 Cargo.toml。尚未证明 Cookbook 已构建并使用三个成品。
