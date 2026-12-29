@@ -104,3 +104,9 @@
 从 GitHub 的 [redox-os/kernel master](https://github.com/redox-os/kernel/commit/6875d39e34c18c9be0730c878116767d1e573ba7) 合并 101 个提交，合并点为 `7fabd60a`。内核 syscall 从 0.9.4 更新到 0.10.0。原内核只分派六参数的 `SYS_OPENAT_INTO`，两个新调用方使用五参数的 `SYS_OPENAT_INTO2`。上游现有分派器从第三个参数的低 16 位取路径长度、按 `O_FCNTL_MASK` 取标志，第五个参数指定目标描述符。两个控制台用例均已切换，旧常量仍存在，旧入口不再分派。
 
 在 Redox 目录运行 `python3 tools/check-abi.py`。本次内核、relibc 锁定的 Git 版 0.10.0 与 RedoxFS 锁定的 0.9.5 在 x86_64 上的 22 项结果一致，涵盖调用号、错误码、根能力、时间与 scheme 队列的大小、偏移和操作码。该探针不执行 C 程序，也不证明所有 scheme 操作兼容。
+
+### 2B.1　目录追加和内存盘持久化（两项通过）
+
+在 `Redox/redoxfs` 中运行 `./kmiri.sh dir` 命中上游 `dir::test::test_append`，运行 `./kmiri.sh reopen` 命中新加的 `reopen_after_rename_and_delete`。每条命令要求恰好通过一项。两项均用 Tree Borrows、种子 0、std 和 log 特性，不启动内核，也无需挂载。第二项还通过原生 Rust 定向测试。
+
+8 MiB 的 DiskMemory 上创建目录和文件，重复创建返回 EEXIST 且可用块计数不变。跨块写入 13 字节并改名，首次重开检查旧名消失、新文件大小和内容，删除后再次重开检查 ENOENT。KMiri 在 256 MiB 中预留高端 128 MiB 供解释器分配磁盘和事务缓冲区。空间不足、服务进程与块设备另行验证。
