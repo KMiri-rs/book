@@ -5,7 +5,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 根文件系统找到 `/init`，加载 ELF，创建 PID 1，再让进程通过系统调用或异常回到内核。
 仅看到 `Primary CPU 0 init OK.` 还无法判断 StarryOS 的进程管理是否工作。
 
-本文记录 TGOSKits 的 `adapt/starryos` 分支（`e913d2097`）和 KMiri 的
+本文记录 TGOSKits 的 `adapt/starryos` 分支（`fe959287f`）和 KMiri 的
 `79754ad52`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
 
 ## 测试结果
@@ -32,7 +32,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的单
 | 路径 | 实际入口与证据 | 当前状态 |
 | --- | --- | --- |
 | PID 1 系统测试 | `starryos` 二进制装载用例 ELF，核对系统调用、异常和进程终止状态 | 上述两项通过 |
-| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一阶段 35/35 分批通过，共注册 323 项 |
+| 内核白盒测试 | `starry-kernel` 的独立测试目标 `axtest_kernel` 注册内核内的测试函数，由 axtest 输出 KTAP | 第一阶段 35/35、第二阶段 77/77 分批通过，共注册 323 项 |
 | 宿主组件测试 | Rust 测试框架对单独模块执行断言 | 可用于定位问题，不计入整核结果 |
 
 ### axtest_kernel 测什么
@@ -66,7 +66,7 @@ make -C kmiri starryos TEST=axtest-alloc
    测试目标携带 `cfg(test)`，通过 `include!("root.rs")` 编入内核和模块内测试，
    同时避免在库中重复生成内核符号。特性还打开了分配审计和故障注入支持。
 2. `miri_start` 经 ArceOS 单核板进入 `ax_runtime::rust_main`。内核初始化
-   buddy-slab 分配器、地址空间、调度和中断，解包空 newc 归档并建立内存根。
+   buddy-slab 分配器、地址空间、调度和中断，解包 newc 归档并建立内存根。
    KMiri 为内核映像结束地址 `_ekernel` 提供布局符号，供模块代码取址。
 3. 原生入口由 `#[axtest::tests]` 生成。KMiri 的测试入口调用同一个
    `init_kernel_test_services`，初始化 cgroup、stop_machine、陷阱处理和 epoll
@@ -93,10 +93,10 @@ AXTEST_SUITE_OK
 
 ## axtest_kernel 的适配进度与优先级
 
-**323 项中已在 KMiri 分批通过 35 项（10.84%），其余 288 项尚未验证。**
+**323 项中已在 KMiri 分批通过 112 项（34.67%），其余 211 项尚未验证。**
 上面的 KTAP 计划 `1..2` 只统计筛选后的用例。两个 PID 1 系统用例另计。
 
-统计基于 TGOSKits `e913d2097` 的 `riscv64gc-unknown-none-elf` 目标，启用
+统计基于 TGOSKits `fe959287f` 的 `riscv64gc-unknown-none-elf` 目标，启用
 `axtest` 特性和 `cfg(axtest)`。分别对原生和 KMiri 配置做 Rust 宏展开，
 按完整模块路径和函数名核对 `.axtest_array` 中的描述符。两份名单完全相同，
 共涉及 15 个顶层模块、75 个直接注册测试的模块。切换架构或特性后需重新统计。
@@ -201,6 +201,49 @@ KMiri 先用 rustc 的 `reserve_and_set_memory_dedup` 复用内容相同的只�
 原 VMA 用例也完成了全部 2,000 次变更尝试，报告
 `AXTEST_SUMMARY pass=1 fail=0 skip=0 total=1`。
 
+### 第二阶段的运行方法与结果
+
+第二阶段覆盖写时复制（COW）34 项、共享映射 7 项、文件描述符 16 项和管道 20 项。
+这四个模块直接注册的 **77 项全部分批通过，失败和跳过均为 0**。
+第一阶段的 5 项页面索引测试在子模块中注册，未重复计入。
+
+| TEST | 通过数 | 主要检查 |
+| --- | ---: | --- |
+| `axtest-cow-fault` | 9 | 零页共享、私有文件缺页、克隆失败与过期缺页请求 |
+| `axtest-cow-rollback` | 11 | 稀疏映射、权限修改、填充和未发布变更的回滚 |
+| `axtest-cow-move` | 2 | 移动映射与恢复源、目标区间 |
+| `axtest-cow-huge-map` | 5 | 透明大页创建、分配回退、移动子页 |
+| `axtest-cow-huge-split` | 4 | 局部修改权限和解除映射时的拆分与回滚 |
+| `axtest-cow-huge-write` | 3 | 独占子页复用、分叉后按需复制、丢弃后重新缺页 |
+| `axtest-shared` | 7 | 多个映射共享页面及局部解除映射 |
+| `axtest-fd` | 16 | 描述符预留、表私有化、最后一个所有者关闭与 exec 失败 |
+| `axtest-pipe-io` | 7 | 读写、容量、页边界和轮询唤醒 |
+| `axtest-pipe-wait` | 7 | 独占唤醒顺序、锁竞争和等待登记 |
+| `axtest-pipe-reopen` | 6 | 端点重新打开、对端关闭和错误返回 |
+
+各组独立启动内核，其中 `axtest-cow-huge-write` 的 3 项分别用 `CASE` 单独启动并核验。
+下面两条命令分别运行一组测试和一个指定函数。
+
+```sh
+make -C kmiri starryos TEST=axtest-pipe-wait
+make -C kmiri starryos TEST=axtest-fd CASE=exec_snapshot_failure_is_fatal_instead_of_a_recoverable_success
+```
+
+名单按阶段、分组、模块路径和函数名记录。分组可以按连字符边界合并，
+例如 `axtest-cow-huge` 选择 12 项，`axtest-cow` 选择 34 项，`axtest-pipe` 选择 20 项。
+`axtest-phase2` 选择全部 77 项。本次未验证在一次启动内连续运行这 77 项。
+大页用例由内核直接操作映射和页表，覆盖范围不包括用户指令访问非恒等映射。
+
+**文件描述符测试需要可装载的 ELF。** 执行上面的单项时，运行器把
+`pid1-exit-thread` 的静态 ELF 打包到 `/sbin/init`，让原测试经文件系统找到候选程序。
+测试调用 `do_execve`，注入描述符表快照分配失败，在系统调用边界检查
+`ENOMEM`、待处理的 SIGKILL 或 SIGSEGV、原表身份和关闭次数。无需进入用户态。
+
+**调度与回收也在测试范围内。** 两处 UB 的修复见文末。文件描述符组还暴露了
+一处独立的调试断言错误（`3ab4f531f`）。RISC-V 上，内核线程可以没有用户地址空间句柄，
+同时 CPU 仍保留上一个用户地址空间。切回同一地址空间时，内核现在检查延迟借用标志，
+并继续核对租约和 CPU 活跃位。
+
 ### 模块优先级
 
 `mm`、`task`、`file` 合计 241 项，占 74.6%。优先选择能在现有单核板上
@@ -274,7 +317,7 @@ P0 至 P3 表示建议的先后顺序，难度为预估。同一模块内的用�
 | 阶段 | 建议范围 | 累计目标 |
 | --- | --- | ---: |
 | 1 | 分配审计、VMA、页面索引、内存对象、地址选择和页帧管理 | 已分批通过 35 项 |
-| 2 | COW、共享映射、文件描述符和管道 | 约 110 项 |
+| 2 | COW、共享映射、文件描述符和管道 | 已分批通过 112 项 |
 | 3 | 地址空间生命周期、进程、线程和系统调用 | 约 200 项 |
 | 4 | futex、epoll、定时器和伪文件系统 | 约 260 项 |
 | 5 | DRM、eBPF、块设备和多核同步 | 按平台能力逐项验证剩余用例 |
@@ -394,5 +437,7 @@ Attempted to kill init! exitcode=0x0000008b
 | 为 PID 1 安装文件描述符表 | 对独立静态变量与链接段数组做跨分配指针相减 | 每个注册项保留唯一标识，按身份核对槽位，见 `334af7599` |
 | axtest 首次输出 KTAP 计划前 | 打印回调经整数存储并直接转换回函数指针，调用时缺少指针来源 | 用 `AtomicPtr<()>` 保存回调，见 `ad9a61ceb` |
 | 单独测试空注册表 | 零个槽位产生零字节布局，违反全局分配器约定 | 空表只保存对齐的悬空指针，不申请或释放存储，见 `aebeae45e` |
+| 管道等待队列的锁竞争 | PI 等待树缓存了从可变借用取得的指针，移动 `Box` 使其借用标签失效 | 由树单独持有最小节点，移除时提升后继，管道等待组 7 项通过，见 `57125529b` |
+| 文件描述符测试期间回收地址空间 | 从检查租约用的共享引用重建 `Box`，无法取得销毁整个对象所需的独占权限 | 租约归零后从拥有销毁权的句柄恢复创建时暴露的指针来源，文件描述符组 16 项通过，见 `22bfe59dd` |
 
 空注册表问题由组件级 Miri 回归发现。完整诊断保留在相应 TGOSKits 提交说明中。
