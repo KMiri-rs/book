@@ -421,9 +421,11 @@ r[ifs.user.rust]
 - **线程之间**靠 `atomic` 的读写和 `u_cas` 同步，内核替它们做的事也跟着有了先后。
 - **处理函数**在被打断的程序之上运行。它可以用系统调用返回（Linux 的 `rt_sigreturn`），也可以像函数一样直接返回（Tock 的回调）。
 - **定点注入**：`[[irq.inject]]` 和 `[[smp.switch]]` 的函数名可以是用户程序里的函数。
-- **栈**在机器描述里用 `[[memory_map]]` 留出的物理内存顶端，每个进程、线程、处理函数各 64 KiB；留得不够时报错会说明。
+- **栈**在机器描述里用 `[[memory_map]]` 留出的物理内存顶端，每个进程、线程、处理函数默认各 64 KiB（可用顶层 `user_stack_size` 指定非零整页字节数，不能超过总内存）；留得不够时报错会说明。
 
-写程序不用直接碰这六条指令：总仓的 [`user-programs/`][user-programs] 有封装好的库，程序本身全是安全 Rust，星绽和 DragonOS 的程序，同一份源码也能编成可执行文件在原生内核上跑。细节见解释器 [`kmiri_user_flow.rs`][user-flow-rs] 开头。
+- **私有堆**由全局分配器用 `kern_miri_u_active` 区分内核和用户执行期间的分配。用户分配只允许所属执行流访问和释放，系统调用期间保留。跨地址空间传输仍须使用用户映射。
+
+写程序不用直接碰这些指令：总仓的 [`user-programs/`][user-programs] 有封装好的库，程序本身全是安全 Rust，星绽和 DragonOS 的程序，同一份源码也能编成可执行文件在原生内核上跑。细节见解释器 [`kmiri_user_flow.rs`][user-flow-rs] 开头。
 
 ### 用户态里来中断
 r[ifs.user.irq]
@@ -770,6 +772,9 @@ unsafe extern "Rust" {
 
 ```rust
 unsafe extern "Rust" {
+    fn kern_miri_u_active() -> bool;
+    fn kern_miri_u_alloc(size: usize, align: usize) -> *mut u8;
+    fn kern_miri_u_dealloc(ptr: *mut u8, size: usize, align: usize);
     fn kern_miri_u_call(nr: usize, args: *const usize, ret: *mut usize);
     fn kern_miri_u_child(func: fn(*const u8), data: *const u8, size: usize);
     fn kern_miri_u_addr(func: fn(*const u8), at: usize) -> usize;
