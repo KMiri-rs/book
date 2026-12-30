@@ -194,3 +194,9 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 ### 4.1　补全单项运行记录的输入摘要
 
 `result.json` 保留原有字段，并在 sha256 下按聚合仓库相对路径记录构建配置、锁文件、选择器、auto-test 清单、共享的 calls.rs 和两个用户程序 crate 的源码。以 `relibc/unistd/write` 和 `--skip metadata` 定向检查了 skipped 状态及 ipc.rs、calls.rs、kmiri-user/src/lib.rs 的摘要。此项只验证记录格式，不计为用户程序通过。
+
+### 3.5　单客户端跨地址空间读写（内核两轮通过）
+
+`./kmiri.sh program scheme/ipc` 让客户端以根 fd 2 打开 note，获得 fd 3。服务端从内核套接字收到 OpenAt，用原 tag 回复资源 41。客户端写入 redox 并关闭，重开同一路径得到资源 42，读回 5 字节，再关闭文件及根。两个上下文经调度器阻塞和唤醒，每轮都正常回收，帧数均为 277。首次完整运行期间修改了启动脚本，导致内核退出后 Bash 读取脚本尾部出错，需用固定脚本复核退出码。
+
+服务端为五字节内存记录，不包含 RedoxFS。客户端的启动与根描述符交接由测试入口管理，详见[用户程序入口](redox.md)。本阶段还定向复测了调度器的 test_work_stealing，1 项通过。原生内核类型检查通过，架构专用函数和重复状态整理后，原有 dead_code 警告从 16 条减少为 9 条。
