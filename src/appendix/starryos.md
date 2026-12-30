@@ -5,7 +5,7 @@ StarryOS 使用 ArceOS 作为内核运行时，因此可以复用 [ArceOS 的 KM
 根文件系统找到 `/init`，加载 ELF，创建 PID 1，再让进程通过系统调用或异常回到内核。
 仅看到 `Primary CPU 0 init OK.` 还无法判断 StarryOS 的进程管理是否工作。
 
-本文记录 TGOSKits 的 `adapt/starryos` 分支（`4ba3d4c8f`）和 KMiri 的
+本文记录 TGOSKits 的 `adapt/starryos-kmiri` 分支（`bf5a14c01`）和 KMiri 的
 `79754ad52`，起点是 ArceOS 适配提交 `988be0af8`。源码路径相对于 `tgoskits/`，命令在 KMiri 聚合仓库根目录执行。
 
 ## 测试结果
@@ -96,7 +96,7 @@ AXTEST_SUITE_OK
 **323 项均已在 KMiri 分批通过（100%）。前五阶段在单核上通过 317 项，第六阶段在双核上通过 6 项。**
 上面的 KTAP 计划 `1..2` 只统计筛选后的用例。两个 PID 1 系统用例另计。
 
-统计基于 TGOSKits `4ba3d4c8f` 的 `riscv64gc-unknown-none-elf` 目标，启用
+统计基于 TGOSKits `bf5a14c01` 的 `riscv64gc-unknown-none-elf` 目标，启用
 `axtest` 特性和 `cfg(axtest)`。分别对原生和 KMiri 配置做 Rust 宏展开，
 按完整模块路径和函数名核对 `.axtest_array` 中的描述符。两份名单完全相同，
 共涉及 15 个顶层模块、75 个直接注册测试的模块。切换架构或特性后需重新统计。
@@ -673,8 +673,8 @@ StarryOS 适配共定位 **15 处独立 UB**。其中 3 处出现在启动或 PI
 | [11 文件清理时读取移动前的驱动指针](#starry-ub-11) | 第五阶段测试夹具 | 所有权转移 | `9dc53e2a4` |
 | [12 等待回调期间改写链表链接](#starry-ub-12) | 第五阶段测试夹具 | 内部可变性 | `ac1f0c85e` |
 | [13 等待组合链重挂时修改 fence 标志](#starry-ub-13) | 第五阶段测试夹具 | 内部可变性 | `c2b5b10d0` |
-| [14 跨核释放时把对象数据当作 slab 页头](#starry-ub-14) | 第六阶段 | 未初始化读取 | `52d8ee6f2` |
-| [15 撤销内核映射时丢失跨核回调来源](#starry-ub-15) | 第六阶段 | 函数指针 | `63c5ff90f` |
+| [14 跨核释放时把对象数据当作 slab 页头](#starry-ub-14) | 第六阶段 | 未初始化读取 | `bbf756e9f` |
+| [15 撤销内核映射时丢失跨核回调来源](#starry-ub-15) | 第六阶段 | 函数指针 | `62777db9c` |
 
 **如何读诊断。** 每例先列出修复前的原始报错和位置，再给出完整输出。
 行号、分配编号和借用标签来自当次运行。若栈顶在 Rust 标准库，沿回溯找到第一个内核调用点，
@@ -1326,7 +1326,7 @@ alloc157233 (kernel allocator pool, size: 33554432, align: 4096) {
 
 **问题解决**
 
-修复提交 `52d8ee6f2`。释放入口保留原始 `Layout`，经 `dealloc_remote` 传给 `remote_free_object`。大小类决定 slab 占用的页数，buddy 分配器按整块大小对齐，因此可以将对象地址按整块大小向下对齐，直接取得首部。远程队列和通知位仍按原协议工作。组件回归特意选择第一页之后的对象。
+修复提交 `bbf756e9f`。释放入口保留原始 `Layout`，经 `dealloc_remote` 传给 `remote_free_object`。大小类决定 slab 占用的页数，buddy 分配器按整块大小对齐，因此可以将对象地址按整块大小向下对齐，直接取得首部。远程队列和通知位仍按原协议工作。组件回归特意选择第一页之后的对象。
 
 **最小 PoC**
 
@@ -1369,7 +1369,7 @@ error: Undefined Behavior: pointer not dereferenceable: pointer must point to so
 
 **问题解决**
 
-修复提交 `63c5ff90f`。用 `AtomicPtr<()>` 保存 `RunOnCpuSync`，判空后按原签名恢复。未注册时仍返回 `Unsupported`，保留 Release 发布和 Acquire 读取。双核回归同时核对 CPU 1 的 IPI 处理记录、别名写入和原映射恢复。
+修复提交 `62777db9c`。用 `AtomicPtr<()>` 保存 `RunOnCpuSync`，判空后按原签名恢复。未注册时仍返回 `Unsupported`，保留 Release 发布和 Acquire 读取。双核回归同时核对 CPU 1 的 IPI 处理记录、别名写入和原映射恢复。
 
 **最小 PoC**
 
