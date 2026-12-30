@@ -270,3 +270,7 @@ KMiri 的 `user-flow-heap` 验证分配跨系统调用可用，`user-flow-foreig
 ### 3.13　双客户端权限、独立偏移与 relibc（两轮通过）
 
 `./kmiri.sh program scheme/live-offsets` 由服务以 UID 0 创建 0644 的 note 和 0600 的 deny。UID/GID 1000 和 1001 分别通过真实请求收到 EACCES，随后各自打开 note，连续读到 re、do。两轮共四次拒绝，六个任务正常退出，每轮清理后均为 277 帧。单客户端与双客户端均已复测，读写复用 relibc 平台转换，负描述符读取返回 EBADF。用户地址复制和系统调用仍由 kmiri-user 承担。relibc 的 x86_64-unknown-redox 库类型检查通过。
+
+### 3.14　用户堆隔离的错误判据（已通过）
+
+子执行流尝试读取另一执行流的私有分配时，KMiri 现在明确报告 `access to the private heap of another user flow`。定向复测覆盖私有堆读、释放、系统调用返回后继续使用，以及误读内核对象，合计四项。机器配置另验证了零字节、非整页 17 字节和超出 128 MiB 总内存的 256 MiB 栈均被拒绝。

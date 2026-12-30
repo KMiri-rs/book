@@ -80,15 +80,16 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 | 步骤 | 判据 |
 | --- | --- |
 | 0–2 | 引导页 0x1000 有预期字节。clock_gettime 写入 0x1100 返回 0，写入未映射的 0x2000 返回 −14 |
-| 3–4 | 读取 0x7fffffffc000 的能力计数为 10，尝试写入同一只读页返回 −14 |
+| 3–4 | 读取 0x7fffffffc000 的能力计数，x86-64 为 10，AArch64 为 11，尝试写入同一只读页返回 −14 |
 | 5–8 | 从 debug 根能力打开 fd 3，用户缓冲区写入 17 字节，控制台实际显示 Redox console OK，关闭返回 0 |
 | 9–10 | 将 O_NONBLOCK 打包到长度参数，openat_into2 返回 fd 4，关闭返回 0 |
 | 11 | 未定义的调用号 65535 经过分派返回 ENOSYS，验证后关机 |
 
 该入口用于固定脚本回归。没有用户进程退出、完整发行版启动或任意可执行文件支持。
-真实多核、IPI、用户态中断和外设 DMA 尚未验证。后续可先为每个 CPU 分开保存
-页表根和空闲上下文，再验证跨核唤醒与 TLB 应答。Redox 的用户态设备驱动需要
-单独接入，控制台写入只证明 debug scheme 和发送寄存器路径。
+
+### 双核与设备
+
+`./kmiri.sh smp` 独立启动两个 CPU，验证各自的页表根和空闲上下文。CPU 0 通过远端队列唤醒 CPU 1 的任务，再检查 IPI 和 TLB 应答。块设备的中断和 DMA 由[单独的板级测试](#块设备)覆盖。此处没有启动发行版用户态驱动，也未验证用户态中断。
 
 ## 诊断记录
 
@@ -116,8 +117,8 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 ## 移植审计
 
 在聚合仓库执行 `python3 tool/port-neutral.py --kernel redox` 和
-`python3 tool/port-audit.py --kernel redox`。前者仅允许 user.rs 对接 Redox
-系统调用帧所需的寄存器字段。后者从 GitHub 上游内核合并基点
+`python3 tool/port-audit.py --kernel redox`。系统调用寄存器转换已移入各架构模块，
+公共层只保留 Redox 空闲页表访问器 `empty_cr3` 的名称例外。后者从 GitHub 上游内核合并基点
 `6875d39e` 统计，因此也包括本轮之前的 RMM 示例改动。审计检查源码边界，
 无法证明原生硬件运行等价。
 
@@ -149,6 +150,8 @@ logs=$(mktemp -d)
 ### 在线文件服务
 
 在 Redox 目录运行 `./kmiri.sh program scheme/live`。默认构建相邻 kmiri 仓库的 release 解释器，可用 MIRI 指定已有二进制。临时 Cargo 清单从 RedoxFS 的锁文件开始解析，离线使用本机已缓存的依赖。机器内存为 256 MiB，每个 Rust 执行流使用 8 MiB 私有栈。服务使用 8 MiB DiskMemory 和固定时间。用户缓冲区仍通过 Redox 映射传递。此场景不启动发行版、进程管理器或 FUSE，不支持需要外部凭据服务的请求。
+
+`./kmiri.sh program scheme/live-offsets` 以不同身份启动两名读者，检查权限拒绝与独立偏移。成功时两轮共退出六个任务。这里的读写使用 relibc 平台参数转换和 kmiri-user 地址复制。
 
 ### AArch64 引导
 
