@@ -215,6 +215,10 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 
 本次验证覆盖单核普通 OpenAt 等待。未覆盖文件映射请求、调用者被终止后已移交给服务端的映射或多核抢占。内核 IPC 和独立 RedoxFS 请求分派仍分别运行，尚未在线挂载 RedoxFS。
 
-### 0.3　补齐文件服务的 ABI 对照（62 个字段一致）
+### 0.4　补齐文件服务的 ABI 对照（62 个字段一致）
 
 在 Redox 目录运行 `python3 tools/check-abi.py`。对照当前内核、relibc 与 RedoxFS 锁定的 syscall 定义，补入 15 项，包括服务发布用的 NewFdParams 布局、复制描述符与非阻塞设置、独占创建标志、POSITIONED、CloseMsg 和错误码。三份输出均为 62 项，字段名和值相同。该结果只覆盖列出的 x86-64 接口。
+
+### 3.8　记录内核实际发出的请求（已通过）
+
+在 Redox 目录执行 `./kmiri.sh program scheme/record > /tmp/redox-requests.log`。客户端独占创建 0600 文件 note，写入 redox，关闭再重开，校验读回内容。服务端通过调试描述符输出接收到的 Sqe。每条记录包含 64 字节消息和 5 字节输入区，路径和写入数据来自映射，地址字段清零，读取请求的输入区全零。两轮各收到 OpenAt、Write、CloseMsg、OpenAt、Read、CloseMsg、CloseMsg，回收后均为 277 帧。这里仍由测试服务端应答。
