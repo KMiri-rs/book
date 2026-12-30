@@ -232,3 +232,7 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 ### 3.10　将 RedoxFS 应答送回内核（已通过）
 
 在 Redox 目录执行 `./kmiri.sh program scheme/replies /tmp/redox-replies.log`。服务端验证每个请求的 tag 和参数，把记录中的 Cqe 写入服务套接字。后续请求里的资源号必须等于 RedoxFS 实际返回的句柄。服务端不缓存写入数据，Read 的内容来自上一步 RedoxFS 的输出。客户端两次都读回 redox，四个任务正常退出，回收后均为 277 帧。缺失、重复应答及未成功结束的日志均在启动前被拒绝。
+
+### 4.3　固定单项运行器的脚本输入（已通过）
+
+单项测试运行期间修改 kmiri.sh 会让 Bash 在内核正常退出后读到错位的脚本尾部，曾导致 relibc/unistd/write 输出两次 Hello World! 后仍以语法错误结束。redox-os 的 scripts/kmiri-case.py 现在只读取一次脚本，计算两处摘要并把同一份内容交给 Bash，保留原脚本名和参数。定向检查确认只读取一次，两个摘要一致，显式跳过仍记为 skipped。再次运行 relibc/unistd/write，记录为 passed，退出码 0，输出两次 Hello World!，两轮回收后均为 277 帧。快照仅覆盖启动脚本，编译源码仍取自工作区。
