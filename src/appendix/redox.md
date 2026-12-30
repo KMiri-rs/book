@@ -126,3 +126,22 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 `./kmiri.sh program scheme/ipc` 将服务和客户端放在不同的 Redox 上下文中。服务端取得根描述符后发出 65534，原分派器返回 ENOSYS，测试入口再创建客户端，转交 fd 2，并在独立地址空间映射一页。客户端入口为 0x1050。它没有首进程的全局能力表。每个上下文各自调用 65535 退出。BSP 逐个检查任务状态和弱引用，最后比较两轮占用帧数。
 
 最初给两个任务都运行完整的 usermode_bootstrap，退出时在 src/scheme/mod.rs 触发 `assertion failed: scheme.is_some()`。重复创建的管理能力都指向 ID 0，第二次关闭时该项已经被移除。现在只复用页映射步骤。这个断言来自内核，KMiri 没有报告 UB。
+
+#### 内核与 RedoxFS 的分步重放
+
+在 Redox 目录用下面三条命令复现同一个文件场景。前一条成功后再运行下一条，日志保存在新建的临时目录中。
+
+```bash
+logs=$(mktemp -d)
+./kmiri.sh program scheme/record > "$logs/requests.log" &&
+    ./redoxfs/kmiri.sh replay "$logs/requests.log" > "$logs/replies.log" &&
+    ./kmiri.sh program scheme/replies "$logs/replies.log" > "$logs/client.log"
+```
+
+| 步骤 | 输入与检查 |
+| --- | --- |
+| 记录 | 引导两个独立的用户上下文。服务端从内核套接字读出 Sqe，在应答前复制路径或写入字节，清零地址字段。两轮共 14 条 SQE 记录。 |
+| 文件服务 | 每轮使用新的 RedoxFS 内存盘，以实际分配的句柄重放七条请求。四条应答各含 16 字节 Cqe 和 5 字节输出区。仅 Read 带回数据。两轮结果一致才输出一行 REDOXFS_CQES。 |
+| 应答 | 重新引导 Redox。服务端逐项核对路径、打开标志、tag、操作码、长度和偏移，通过套接字写回原始 Cqe。读请求另将五字节输出写入本轮映射。客户端独立检查系统调用结果及读回内容。 |
+
+这是固定负载的离线协议验证。两次内核启动之间只传递数据，不共享地址空间或磁盘。服务端运行时没有挂载 RedoxFS，不能据此判断在线服务的并发处理、进程凭据查询或磁盘驱动行为。
