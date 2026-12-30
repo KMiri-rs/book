@@ -191,7 +191,7 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 
 在 Redox 目录运行 `./kmiri.sh program scheme/socket`。从引导页读取管理能力，先检查错误的创建参数返回 EINVAL，再创建服务套接字。非阻塞空读返回 EAGAIN。复制资源 37 的描述符，第一次关闭不产生消息，最后一次关闭只收到一条 64 字节的 CloseMsg。断开服务后读和关闭返回 ENODEV，再访问已关闭的描述符返回 EBADF。两轮退出后均占用 277 帧。本场景由同一个用户任务持有服务和资源描述符。
 
-### 4.1　补全单项运行记录的输入摘要
+### 4.2　补全单项运行记录的输入摘要
 
 `result.json` 保留原有字段，并在 sha256 下按聚合仓库相对路径记录构建配置、锁文件、选择器、auto-test 清单、共享的 calls.rs 和两个用户程序 crate 的源码。以 `relibc/unistd/write` 和 `--skip metadata` 定向检查了 skipped 状态及 ipc.rs、calls.rs、kmiri-user/src/lib.rs 的摘要。此项只验证记录格式，不计为用户程序通过。
 
@@ -222,3 +222,9 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 ### 3.8　记录内核实际发出的请求（已通过）
 
 在 Redox 目录执行 `./kmiri.sh program scheme/record > /tmp/redox-requests.log`。客户端独占创建 0600 文件 note，写入 redox，关闭再重开，校验读回内容。服务端通过调试描述符输出接收到的 Sqe。每条记录包含 64 字节消息和 5 字节输入区，路径和写入数据来自映射，地址字段清零，读取请求的输入区全零。两轮各收到 OpenAt、Write、CloseMsg、OpenAt、Read、CloseMsg、CloseMsg，回收后均为 277 帧。这里仍由测试服务端应答。
+
+### 3.9　向 RedoxFS 重放内核请求（已通过）
+
+在 Redox 目录执行 `./redoxfs/kmiri.sh replay /tmp/redox-requests.log > /tmp/redox-replies.log`。每轮新建 8 MiB 内存盘。检查请求顺序、长度、标志、路径、偏移和输入内容，再将临时地址绑定到本地切片，将资源 37、41、42 对应到 FileScheme 实际分配的句柄。保留内核的操作码、tag 和调用者字段。每轮得到打开句柄 2、写入 5 字节、重开句柄 3、读回 5 字节以及内容 redox。CloseMsg 无须应答。两轮四条 Cqe 及读回数据逐字节相等，输出其中一轮供内核复验。
+
+缺少成功退出、重复拼接或长度错误的日志在启动前被拒绝。把首轮写入改为 redoy 后，定向测试在输入字节断言处失败。原有 scheme_roundtrip 和正常重放各命中 1 项并通过。redox-scheme 0.12 的整数转指针提示仍保留。此处通过编译时环境传递固定长度样本，未开放解释器的宿主文件访问。
