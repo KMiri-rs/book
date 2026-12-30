@@ -176,3 +176,7 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 再次用 `redox-os/scripts/kmiri-case.py` 选择 `relibc/unistd/write`、`relibc/time/gettimeofday` 和 `relibc/sys_mman/mmap`。三次均返回 0，各有两次任务退出，回收后都为 277 帧。用户程序现在编译 relibc 的同一份 calls.rs。附加判据包括负描述符在调用前返回 EBADFD，关闭后的描述符由内核返回 EBADF；时间读取失败传播 EFAULT；零长度和长度溢出分别返回 EINVAL 和 ENOMEM，非匿名映射保留文件描述符与偏移。
 
 这是原有三个等价场景的覆盖加深，不增加用例总数。共享代码实际运行了，但底层传输仍由 kmiri-user 操作用户映射，未执行 C 入口、完整的 Pal 调用链或 redox-rt 的信号包装。
+
+### 3.2　直接运行 RedoxFS 的 FileResource（已通过）
+
+`Redox/redoxfs` 中的 `./kmiri.sh resource` 命中 `independent_file_handles`。原生定向测试和 KMiri 均通过。原始资源实现的系统时钟在隔离环境下不可用，因此从挂载层提供时间，生产路径仍用 SystemTime，测试固定为纪元后 2 秒。三个句柄检查读写权限、追加忽略指定偏移、定点写入、重新打开后的 `abZdef` 及 EOF。这里直接调用资源方法，尚未走服务注册或内核转发。
