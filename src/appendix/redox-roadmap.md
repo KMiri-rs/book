@@ -248,3 +248,7 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 在 Redox 目录运行 `./kmiri.sh smp`，x86-64 双核，种子 0。每核使用独立的 PercpuBlock、页表根记录与空闲上下文。CPU 1 从继承的根启动，建立 Redox 空闲任务并完成握手。CPU 0 把任务 3 加入 CPU 1 的跨核唤醒队列。IPI 处理入口排空原生队列，CPU 1 调度该任务并切换地址空间，CPU 0 的根保持不变。CPU 0 发起定向 TLB 失效，CPU 1 经原生处理函数刷新并使该地址空间的 tlb_ack 增加一次，任务阻塞后 CPU 1 恢复空闲页表。命令退出码 0。
 
 当前只配置两个 CPU，验证唤醒和 TLB 两种来源，尚未验证带缓存的旧翻译或多种抢占交错。原生内核类型检查通过，仍有 9 项既有 dead_code 警告。
+
+### 3.11　服务的私有堆和确定性磁盘（已通过）
+
+KMiri 的 `user-flow-heap` 验证分配跨系统调用可用，`user-flow-foreign-heap` 验证另一执行流不能释放这块内存。RedoxFS 的用户服务和独立测试共用请求分派。用户任务不能访问宿主随机源的全局缓存，故仅在 Miri 的未加密测试盘格式化入口指定固定卷标识。原生 `reopen_after_rename_and_delete` 和 Miri `scheme_roundtrip` 均通过。后者仍报告 redox-scheme 0.12 的整数转指针警告。
