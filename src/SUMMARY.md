@@ -47,5 +47,6 @@
   - [死锁](./appendix/deadlock.md)
   - [Redox 的 KMiri 适配](./appendix/redox.md)
     - [Redox 适配路线图](./appendix/redox-roadmap.md)
+    - [Redox 测试的 Rust 重写规则](./appendix/redox-tests.md)
   - [Rust for Linux 测试](./appendix/rust-for-linux.md)
   - [推文](./blogpost/announcement.md)
