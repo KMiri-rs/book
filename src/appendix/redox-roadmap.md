@@ -1,6 +1,6 @@
 # Redox 的 KMiri 适配路线图
 
-**内核与 RedoxFS 已完成双向离线重放。** 内核实际发出的文件请求经 RedoxFS 处理，返回的应答和读出数据交给另一次内核启动中的客户端。详见[三步复现命令](redox.md#内核与-redoxfs-的分步重放)。在线挂载、完整 relibc 运行时与多核验证仍未完成。
+**内核与 RedoxFS 已完成双向离线重放。** 内核实际发出的文件请求经 RedoxFS 处理，返回的应答和读出数据交给另一次内核启动中的客户端。详见[三步复现命令](redox.md#内核与-redoxfs-的分步重放)。双核握手与远端唤醒已通过。在线挂载和完整 relibc 运行时仍未完成。
 
 ## 基线与仓库分工
 
@@ -242,3 +242,9 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 在 Redox 目录运行 `python3 redox-os/scripts/kmiri-case.py relibc/unistd/pipe 新结果目录`。父任务从 Pipe 根打开读端，复制 write 端。测试入口调用内核 FdTbl::try_clone 为子任务建立独立文件表，两端共享原文件描述。父任务关闭写端并请求读 19 字节，子任务关闭读端、写入 12 字节并关闭写端。父任务读到 Hello World!，其余八字节保持为零，再读得到 EOF。两次输出都与 tests/expected/unistd/pipe.stdout 相符，两轮退出后均为 277 帧。
 
 子任务使用新映射和指定的 Rust 入口，写入调用复用 relibc 参数检查。没有执行 C 程序或完整的 fork，BSP 观察两个任务退出。原始 pipe.c 也没有调用 wait。
+
+### 5.1　双核启动、远端唤醒与 TLB 应答（已通过）
+
+在 Redox 目录运行 `./kmiri.sh smp`，x86-64 双核，种子 0。每核使用独立的 PercpuBlock、页表根记录与空闲上下文。CPU 1 从继承的根启动，建立 Redox 空闲任务并完成握手。CPU 0 把任务 3 加入 CPU 1 的跨核唤醒队列。IPI 处理入口排空原生队列，CPU 1 调度该任务并切换地址空间，CPU 0 的根保持不变。CPU 0 发起定向 TLB 失效，CPU 1 经原生处理函数刷新并使该地址空间的 tlb_ack 增加一次，任务阻塞后 CPU 1 恢复空闲页表。命令退出码 0。
+
+当前只配置两个 CPU，验证唤醒和 TLB 两种来源，尚未验证带缓存的旧翻译或多种抢占交错。原生内核类型检查通过，仍有 9 项既有 dead_code 警告。
