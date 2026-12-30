@@ -298,3 +298,7 @@ KMiri 的 `user-flow-heap` 验证分配跨系统调用可用，`user-flow-foreig
 AArch64 的脚本入口在 ENOSYS 后关机，Rust 程序还会回收任务。第一轮 Rust 程序退出时，Kstack::drop 读栈指针触发 `unsupported operation: inline assembly is not supported`。这个保护只比较地址范围。两个架构在 KMiri 下共用当前解释器栈中局部变量的地址，原生内核仍读取硬件栈指针。两种原生目标的内核类型检查均通过。
 
 x86-64 构建保留 9 项既有未使用代码警告。AArch64 构建有 52 项警告，其中 21 项涉及原生 IRQ_CHIP 可变静态引用，另 31 项为未使用代码。原生中断控制器的同步需要单独验证。KMiri 的定向启动不能验证真实中断控制器，也没有通过关闭 lint 来消除这些警告。
+
+### 5.5　AArch64 Rust 程序和双核复测（已通过）
+
+`./kmiri.sh arm-console` 保留 AArch64 目标并加载 Rust 控制台程序。任务 2、3 分别输出一行 Hello World!，跨页时钟复制在第二页返回 EFAULT，首段内容已写入。两轮均经原生任务退出和内核栈回收，各剩 277 帧。复测 x86-64 的 `./kmiri.sh smp`，CPU 0 到 CPU 1 的任务 3 远端唤醒与 TLB 应答均通过。Redox 专项移植审计无未归类项，公共适配层无未豁免的架构依赖。
