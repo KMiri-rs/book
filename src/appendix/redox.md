@@ -1,8 +1,8 @@
 # Redox 的 KMiri 适配
 
-下一阶段的仓库分工、依赖和验收条件见 [Redox 适配路线图](redox-roadmap.md)。
+各阶段的仓库分工、依赖和验收条件见 [Redox 适配路线图](redox-roadmap.md)。
 
-内核从 Redox `f01a561d` 切出 `kmiri-kernel`。目标为 x86-64 单核，使用
+内核从 Redox `f01a561d` 切出 `kmiri-kernel`。已验证 x86-64 单核和双核、AArch64 单核，使用
 `nightly-2026-11-16` 和仓库内 KMiri。若工具链尚未安装 fork，在聚合仓库执行
 `(cd kmiri && ./miri install)`。构建脚本需要 NASM。
 
@@ -149,3 +149,7 @@ logs=$(mktemp -d)
 ### 在线文件服务
 
 在 Redox 目录运行 `./kmiri.sh program scheme/live`。默认构建相邻 kmiri 仓库的 release 解释器，可用 MIRI 指定已有二进制。临时 Cargo 清单从 RedoxFS 的锁文件开始解析，离线使用本机已缓存的依赖。机器内存为 256 MiB，每个 Rust 执行流使用 8 MiB 私有栈。服务使用 8 MiB DiskMemory 和固定时间。用户缓冲区仍通过 Redox 映射传递。此场景不启动发行版、进程管理器或 FUSE，不支持需要外部凭据服务的请求。
+
+### AArch64 引导
+
+在 Redox 下用 `./kmiri.sh arm-boot` 检查页映射、堆和调度，用 `./kmiri.sh arm-user` 检查用户态引导与系统调用。二者均使用单核，和上表中的 5 项 AArch64 解析单测分开计数。原生构建可用 `cargo check --locked -Zbuild-std=core,alloc --bin kernel --target aarch64-unknown-linux-gnu` 检查。
