@@ -1,0 +1,59 @@
+error: Undefined Behavior: read access through <152046> at alloc51037[0x171] is forbidden
+    --> src/context/switch.rs:774:21
+     |
+ 774 |                   if !target_percpu
+     |  _____________________^
+ 775 | |                     .switch_internals
+ 776 | |                     .stealable
+ 777 | |                     .load(Ordering::Relaxed)
+     | |____________________________________________^ Undefined Behavior occurred here
+     |
+     = help: this indicates a potential bug in the program: it performed an invalid operation, but the Tree Borrows rules it violated are still experimental
+     = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/tree-borrows.md for further information
+     = help: the accessed tag <152046> is a child of the conflicting tag <144809>
+     = help: the conflicting tag <144809> has state Disabled which forbids this child read access
+help: the accessed tag <152046> was created here
+    --> src/context/switch.rs:774:21
+     |
+ 774 |                   if !target_percpu
+     |  _____________________^
+ 775 | |                     .switch_internals
+ 776 | |                     .stealable
+ 777 | |                     .load(Ordering::Relaxed)
+     | |____________________________________________^
+help: the conflicting tag <144809> was created here, in the initial state Reserved
+    --> src/context/switch.rs:1400:63
+     |
+1400 |                 crate::percpu::init_tlb_shootdown(cpu.cpu_id, core::ptr::from_mut(cpu));
+     |                                                               ^^^^^^^^^^^^^^^^^^^^^^^^
+help: the conflicting tag <144809> later transitioned to Disabled due to a foreign write access at offsets [0x171..0x172]
+    --> src/context/switch.rs:1406:13
+     |
+1406 | /             cpu.switch_internals
+1407 | |                 .stealable
+1408 | |                 .store(true, Ordering::Relaxed);
+     | |_______________________________________________^
+     = help: this transition corresponds to a loss of read and write permissions
+     = note: this is on thread `context::switch`
+     = note: stack backtrace:
+             0: context::switch::select_next_context
+                 at src/context/switch.rs:774:21: 777:45
+             1: context::switch::tests::test_work_stealing
+                 at src/context/switch.rs:1498:22: 1498:97
+             2: context::switch::tests::test_work_stealing::{closure#0}
+                 at src/context/switch.rs:1443:28: 1443:28
+note: the last function in that backtrace got called indirectly due to this code
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/sys/thread/unix.rs:108:19
+     |
+ 108 |         let ret = libc::pthread_create(&mut native, attr.get(), thread_start, data as *mut _);
+     |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error; 139 warnings emitted
+
+error: test failed, to rerun pass `--bin kernel`
+
+Caused by:
+  process didn't exit successfully: `/home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/bin/cargo-miri runner /home/zjp/KMiri/Redox/target/miri/x86_64-unknown-linux-gnu/debug/build/kernel/7694a4a3871b18d0/out/kernel-7694a4a3871b18d0 'context::switch::'` (exit status: 1)
+note: test exited abnormally; to see the full output pass --no-capture to the harness.

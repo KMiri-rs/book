@@ -40,6 +40,66 @@ provenance 和本目录的机器描述。每个模块都核对命中数。libtes
 test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路径。
 其中 test-acid 默认列出 5 个基准，未计入单元测试。
 
+## 新增子模块的测例与 UB 分布
+
+三个子模块的已运行场景共发现 **0 处新增 UB**。本轮[三处 UB](#适配期间的未定义行为)均在 Redox 内核及其测试夹具中首次暴露。
+### 经过 Redox 内核的系统测试
+
+`redox-os/config/auto-test.toml` 列出三个套件。按下表口径，**2,536 项运行时候选中，已有 10 个 Rust 等价场景在 KMiri 下跑通，原始程序跑通 0 项**。
+这十个场景均经过 Redox 内核启动、调度、系统调用和任务退出。每个场景重复运行两轮只计一次。
+
+| 测试套件 | 清单总数 | 编译与命名空间检查 | 运行时候选 | 原件跑通 | 等价跑通 | 等价数 / 清单总数 | 等价数 / 运行时候选 | 新增 UB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ACID | 49 | 0 | 49 | 0 | 1 | 2.041% | 2.041% | 0 |
+| relibc-tests | 316 | 0 | 316 | 0 | 8 | 2.532% | 2.532% | 0 |
+| Sortix os-test | 6,088 | 3,917 | 2,171 | 0 | 1 | 0.016% | 0.046% | 0 |
+| **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **0** |
+
+“运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价场景覆盖面，不能用作原始套件通过率。
+UB 只统计实际跑通这些场景时首次暴露的独立根因。
+
+| 套件 | 已跑通的等价场景 ID（相对套件名） | 主要判据 |
+| --- | --- | --- |
+| ACID | `efault` | 非法写缓冲区返回 EFAULT |
+| relibc-tests | `unistd/write`、`unistd/pipe` | 输出字节、管道描述符继承与 EOF |
+| relibc-tests | `unistd/dup` | 描述符共享偏移、关闭原描述符后继续读取、重定向写入 |
+| relibc-tests | `fcntl/create` | 创建文件、写入 13 字节、重开后核对内容和 EOF |
+| relibc-tests | `unistd/fsync`、`unistd/ftruncate` | 在线 RedoxFS 同步、重开读回、扩展到 100 字节和只读拒绝 |
+| relibc-tests | `time/gettimeofday`、`sys_mman/mmap` | 时间换算、解除中间页映射后相邻页保持可用 |
+| Sortix os-test | `basic/time/clock_gettime` | 单调时钟调用成功，秒和纳秒字段合法 |
+
+**清单来源与去重规则**
+
+- [ACID 7bac8bcf](https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/main.rs) 按 x86-64 Redox 下 `tests.insert` 注册的不同名称计数。组合入口按一个名称计，另有 10 个 `benches` 入口。源码配方的 `cargo test` 使用另一份清单，未并入 49 项。
+- 在 `Redox/relibc/tests` 运行 `make -f Makefile.kmiri.mk`，默认配置有 324 个二进制路径（208 项比对输出、116 项只查退出状态）。按 `source` 去重后得到 316 个程序，分类见下表。纯静态配置与默认配置重叠。
+- [Sortix os-test a9a7b87c](https://gitlab.com/sortix/os-test/-/tree/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134) 按 `misc/suites.list` 中 15 个目录和 `misc/GNUmakefile.shared` 的规则清点。扣除 `include` 的 3,758 项编译检查和 `namespace` 的 159 项命名空间检查，剩余 2,171 项。Redox 的 `recipes/tests/os-test-bins/recipe.toml` 跳过其中 5 项可能挂起的测试，表中保留这些候选。按该跳过策略，Sortix 剩 2,166 项，三个套件共 2,531 项。
+- ACID 和 Sortix 采用 `Redox/redox-os/scripts/kmiri-case.py` 记录的上游版本。运行器使用 `acid/`、`relibc/` 和 `os-test/` 前缀选择场景。下表中的八个 relibc 等价场景已经计入上表。
+
+### 子模块自身的测例
+
+Cookbook 的 15 项是宿主构建工具单测，与上述十个系统测试场景分开统计。UB 列的 0 仅覆盖已运行部分，未执行的类别用“—”表示。
+
+| 子模块 | 测例类别 | 测例数量 | 已适配 | 新增 UB | 判据或限制 |
+| --- | --- | ---: | ---: | ---: | --- |
+| redox-os | Cookbook 宿主工具单测 | 15 | 0 | — | 配置 6、配方 7、构建和文件操作各 1 |
+| relibc | Rust 单元测试 | 64 | 0 | — | I/O 44、Redox exec 13、C 向量 3、网络查询 3、时间解析 1 |
+| relibc | C 程序，核对标准输出 | 200 | 原件 0，等价 6 | 0 | `unistd/dup`、`unistd/write`、`unistd/pipe`、`unistd/fsync`、`unistd/ftruncate`、`fcntl/create`（后三项上游期望标准输出为空） |
+| relibc | C 程序，仅检查退出状态 | 116 | 原件 0，等价 2 | 0 | `time/gettimeofday`、`sys_mman/mmap` |
+| relibc | C 程序，交互输入 | 0 | 0 | — | Redox 配置排除依赖 expect 的 getpass |
+| redoxfs | 上游库内单元测试 | 38 | 4 | 0 | 目录追加、空目录、H-tree 分裂、删除至空 |
+| redoxfs | 上游集成测试，直接使用内存盘 | 3 | 0 | — | 批量文件操作和两项重命名测试 |
+| redoxfs | 上游集成测试，依赖挂载 | 7 | 0 | — | 调用 `with_mounted`，含 Redox 专属 mmap |
+| redoxfs | 新增内存盘测试 | 2 | 2 | 0 | 重命名和删除后重开、空间不足回滚 |
+| redoxfs | 新增文件资源和请求分派测试 | 2 | 2 | 0 | `independent_file_handles`、`scheme_roundtrip` |
+| redoxfs | 新增内核请求重放 | 1 | 1 | 0 | `replay_kernel_requests` 需要内核录制的日志 |
+| **redoxfs 小计** | **上游 48 项，新增 5 项** | **53** | **9** | **0** | **8 项独立运行，1 项依赖录制输入** |
+
+**统计口径。** 以 `redox-os@f4f7324f6`、`relibc@d2853818`、`redoxfs@7630be7` 为准。
+Rust 测例按仓库跟踪的源码中独立的 `#[test]` 和 `#[pollster::test]` 声明清点，
+包括受目标条件限制的测试，不含注释和文档示例。RedoxFS 以上游 `581378a` 为基线。
+`scheme/live`、`scheme/live-offsets`、`scheme/live-disconnect` 另计为三项启动内核的在线联调，
+不并入 RedoxFS 的 53 项 Rust 测试。
+
 ## 裸机路径与判据
 
 `miri_start` 从 argv 后的 v1 表读取内存图、控制台、初始页表和内存盘范围。
@@ -91,20 +151,180 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 
 `./kmiri.sh smp` 独立启动两个 CPU，验证各自的页表根和空闲上下文。CPU 0 通过远端队列唤醒 CPU 1 的任务，再检查 IPI 和 TLB 应答。块设备的中断和 DMA 由[单独的板级测试](#块设备)覆盖。此处没有启动发行版用户态驱动，也未验证用户态中断。
 
-## 诊断记录
+## 适配期间的未定义行为
 
-- `bf4a35ed` 修复调度夹具发布独占重借用后又经原引用写入的问题。
-  原断言保留，原生定向测试和 KMiri 均通过。
-- `658c581b` 修复 SRAT 从共享 CPU 切片派生相邻可写区的问题。
-  两段现在都从原始分配指针派生，描述符偏移保持 1024 字节。
-  无 ACPI 表的 BSP 路径也会初始化这些数组。原始诊断保留在各自提交正文中。
-- `2ca9165b` 修正初始引用计数断言。分配时只有占用标志，写入后才有首个引用。
-  这次是内核断言失败，解释器没有报告 UB。
-- `f80b5c0e` 保留栈上初始入口的函数指针来源。之前按整数写入再按函数指针调用，
-  KMiri 在跳转时报无来源的悬空指针。保留相同槽宽并直接写函数指针后，任务能运行和恢复。
-  提交正文包含完整诊断。
+从 Redox 分支起点 `f01a561d` 起，核对到 **3 处独立 UB、3 份原始诊断**。
+按首次触发的路径和独立根因计数。三处都在制定多仓库路线图前暴露，其中一处来自测试夹具，
+两处来自单核启动。后续双核、用户程序和设备测试再次经过这些路径时不重复计数。
 
-### 上游同步后的回归
+| 首次暴露阶段 | UB 数量 | 案例与 Redox 修复提交 |
+| --- | ---: | --- |
+| 前期单元测试 | 1 | [01 工作窃取夹具](#redox-ub-01) · `bf4a35ed` |
+| 前期单核启动 | 2 | [02 SRAT 初始化](#redox-ub-02) · `658c581b`， [03 任务入口](#redox-ub-03) · `f80b5c0e` |
+| 路线图 0、1、2A、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#阶段验收范围) |
+| **合计** | **3** | **均已修复** |
+
+统计只覆盖实际运行中有 KMiri 诊断的路径。分支起点已包含的 RMM 非对齐访问修复
+`89b24c4a` 不计入本轮。初始帧引用计数断言（`2ca9165b`）、浮点状态缓冲区泄漏
+（`24535021`）以及服务断开的断言失败均单独记录。阶段计数为 0 表示没有新报告。
+
+**如何核对诊断。** 各例摘录首条错误和报错位置，展开可见修复提交中从
+`error: Undefined Behavior` 开始的完整原始输出。行号、地址与标签对应当时的源码和运行。
+前两例按当次 Miri 的实验性 Tree Borrows 模型解释。可在聚合仓库执行
+`git -C Redox show <提交号>` 对照修复前后的代码。
+
+**如何复现。** 以下 PoC 均故意触发 UB，只在 Miri 中运行。将单段代码保存为
+`/tmp/poc.rs`，在已有 release 解释器和对应 Miri sysroot 的聚合仓库中执行以下命令。
+
+```sh
+cd kmiri
+toolchain=$(rustup show active-toolchain | cut -d' ' -f1)
+export LD_LIBRARY_PATH="$(rustc --print sysroot)/lib:${LD_LIBRARY_PATH:-}"
+target/release/miri --sysroot "${XDG_CACHE_HOME:-$HOME/.cache}/miri/$toolchain" \
+    --edition=2024 -Zmiri-seed=0 -Zmiri-tree-borrows -Zmiri-permissive-provenance /tmp/poc.rs
+```
+
+三个最小 PoC 均在 `nightly-2026-11-16` 对应的解释器上触发了同类错误，按各例说明修正后均正常退出。
+复现时比较触发操作和失效机制，分配编号和地址可以不同。
+
+<a id="redox-ub-01"></a>
+
+### 01 工作窃取夹具发布的 CPU 指针失效
+
+**原始诊断输出**
+
+在 `test_work_stealing` 中，`select_next_context` 读取另一颗模拟 CPU 的 `stealable` 标志时失败。
+
+```text
+error: Undefined Behavior: read access through <152046> at alloc51037[0x171] is forbidden
+    --> src/context/switch.rs:774:21
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include redox-ub/01.txt}}
+```
+
+</details>
+
+**问题分析**
+
+沿回溯从第 774 行的原子读取往前看，`setup_cpus` 在第 1400 行用 `ptr::from_mut(cpu)` 创建独占重借用，并把指针登记到 CPU 表。第 1406 行又通过原来的引用执行 `store(true, Relaxed)`。在 Tree Borrows 中，这次写入让登记指针的标签 `<144809>` 在标志所在的字节上从 `Reserved` 变为 `Disabled`。随后队列扫描通过它的子标签 `<152046>` 读取同一字节，触发诊断。原子操作保证读写的原子性，仍需满足引用的访问权限。
+
+**问题解决**
+
+修复提交 `bf4a35ed` 将 `Box::leak` 的结果立即约束为 `&'static PercpuBlock`，用 `ptr::from_ref(cpu).cast_mut()` 适配登记接口。夹具和计数器重置函数都只保留共享引用，状态更新走原有内部可变性。调度器与测试断言保持不变。原生定向测试和 `./kmiri.sh scheduler` 均已通过。
+
+**最小 PoC**
+
+保留一次指针登记、一次原子写和一次经登记指针的读。修正时将 `&mut Cpu` 改成 `&Cpu`，并用 `from_ref` 代替 `from_mut`。
+
+```rust,ignore
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+struct Cpu {
+    stealable: AtomicBool,
+}
+
+fn main() {
+    let cpu = &mut Cpu { stealable: AtomicBool::new(false) };
+    let published = std::ptr::from_mut(cpu);
+    cpu.stealable.store(true, Relaxed);
+    let _ = unsafe { (*published).stealable.load(Relaxed) };
+}
+```
+
+<a id="redox-ub-02"></a>
+
+### 02 从共享 CPU 切片派生相邻可写区域
+
+**原始诊断输出**
+
+BSP 启动时，`numa::init` 调用 `acpi::srat::init`。即使没有 ACPI 表，也会初始化这些数组。诊断栈顶位于 `clone_from`，首个内核写入点是 `src/acpi/srat/mod.rs:64` 的 `memories.fill(...)`。
+
+```text
+error: Undefined Behavior: write access through <5841376> at alloc1950379[0x400] is forbidden
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/clone.rs:249:9
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include redox-ub/02.txt}}
+```
+
+</details>
+
+**问题分析**
+
+域映射、CPU 表和内存描述符共用一块分配。前两段各预留 512 字节，第三段从偏移 `0x400` 开始。旧代码对 `cpus` 调用 `as_ptr()`，再越过 CPU 表并转换成 `*mut NumaMemory`。调用 `as_ptr()` 时形成的共享重借用带有 `Frozen` 标签 `<5841250>`。地址计算到达了目标区域，但转换为可变指针并未赋予写权限。第一次填充就被拒绝。
+
+**问题解决**
+
+修复提交 `658c581b` 从原始分配指针 `dom_node_map_ptr` 分别派生各段。内存描述符从 `dom_node_map_ptr.add(2 * numa::MAX_DOMAINS)` 转换得到，保持 1024 字节偏移。编译期断言保证 CPU 数量不超过预留容量。修复后 `./kmiri.sh boot` 通过 NUMA 初始化，继续完成伙伴分配器的帧复用检查。
+
+**最小 PoC**
+
+将三个区域各缩成一个 `u32`。最后一个元素仍在同一分配内。修正时用 `base.add(2)` 取得 `next`，让相邻区域各自从原始指针派生。
+
+```rust,ignore
+fn main() {
+    let mut words = [0_u32; 3];
+    let base = words.as_mut_ptr();
+    unsafe {
+        let cpus = std::slice::from_raw_parts_mut(base.add(1), 1);
+        let next = cpus.as_ptr().add(1).cast_mut();
+        let memories = std::slice::from_raw_parts_mut(next, 1);
+        memories.fill(1);
+    }
+}
+```
+
+<a id="redox-ub-03"></a>
+
+### 03 初始栈的任务入口丢失函数指针来源
+
+**原始诊断输出**
+
+x86-64 单核启动时，调度器首次切换到新建的内核任务。KMiri 的入口函数 `start` 在调用 `entry()` 时失败，任务函数尚未执行。
+
+```text
+error: Undefined Behavior: pointer not dereferenceable: pointer must point to some allocation, but got 0xffffffff80016723[noalloc] which is a dangling pointer (it has no provenance)
+  --> src/startup/memory/kmiri/schedule.rs:68:9
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include redox-ub/03.txt}}
+```
+
+</details>
+
+**问题分析**
+
+创建上下文时，`setup_initial_call` 把 `func as usize` 写进初始栈。解释器入口随后把同一栈槽按 `extern "C" fn()` 读回。整数槽保留了地址位，却丢失了可调用指针的来源，因此间接调用的地址带有 `[noalloc]`。诊断针对 KMiri 以 Rust 读取并调用该栈槽的路径。
+
+**问题解决**
+
+修复提交 `f80b5c0e` 直接执行 `stack_top.cast::<extern "C" fn()>().write(func)`，使写入和读回的类型保持一致。x86-64 的栈槽仍占一个机器字，原生 `ret` 的布局不变。修复后 `./kmiri.sh boot` 可以执行工作任务，并通过显式唤醒与定时唤醒检查。
+
+**最小 PoC**
+
+用局部变量模拟一个初始栈槽，在最后一行间接调用时触发错误。修正时将槽声明为 `let slot: extern "C" fn() = worker;`，直接按函数指针类型读回。
+
+```rust,ignore
+extern "C" fn worker() {}
+
+fn main() {
+    let slot = worker as *const () as usize;
+    let entry = unsafe { (&raw const slot).cast::<extern "C" fn()>().read() };
+    entry();
+}
+```
+
+## 上游同步后的回归
 
 合并 `6875d39e` 后，调度器仅将允许进入用户态的任务加入运行队列。`boot` 的工作任务沿用内核入口，创建时声明可进入用户态。启动栈由空闲上下文持有。工作窃取测试曾报告三个 512 字节的浮点状态缓冲区泄漏。提交 `24535021` 让测试中的 AlignedBox 通过 System 成对申请和释放，保留内核分配器和泄漏检查。单核启动和 12 步用户脚本也已通过定向复测。
 
@@ -152,6 +372,26 @@ logs=$(mktemp -d)
 在 Redox 目录运行 `./kmiri.sh program scheme/live`。默认构建相邻 kmiri 仓库的 release 解释器，可用 MIRI 指定已有二进制。临时 Cargo 清单从 RedoxFS 的锁文件开始解析，离线使用本机已缓存的依赖。机器内存为 256 MiB，每个 Rust 执行流使用 8 MiB 私有栈。服务使用 8 MiB DiskMemory 和固定时间。用户缓冲区仍通过 Redox 映射传递。此场景不启动发行版、进程管理器或 FUSE，不支持需要外部凭据服务的请求。
 
 `./kmiri.sh program scheme/live-offsets` 以不同身份启动两名读者，检查权限拒绝与独立偏移。成功时两轮共退出六个任务。这里的读写使用 relibc 平台参数转换和 kmiri-user 地址复制。
+
+### 通过 RedoxFS 运行 relibc 文件测试
+
+在 `Redox` 目录串行运行所选用例，每次指定一个尚不存在的结果目录。
+
+```sh
+python3 redox-os/scripts/kmiri-case.py relibc/unistd/dup /tmp/redox-dup
+python3 redox-os/scripts/kmiri-case.py relibc/fcntl/create /tmp/redox-create
+python3 redox-os/scripts/kmiri-case.py relibc/unistd/fsync /tmp/redox-fsync
+python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftruncate
+```
+
+其中 `fsync` 和 `ftruncate` 通过 `SYS_CALL` 传入 `STD_FS` 元数据。内核将请求转发给独立地址空间中的 RedoxFS，
+服务使用原有的 `FileScheme` 和文件资源实现。每项均检查打开、操作、关闭、重开、读回和 EOF。
+单项运行器将服务依赖、构建输入摘要和两轮退出结果写入 `result.json`，系统调用轨迹保存在 `console.log`。
+
+- `dup` 通过 `SYS_DUP_INTO` 将描述符 4 复制到 5。读出 `a` 并关闭 4 后，5 接着读出 `b`。随后将重开的文件复制到空闲的描述符 1，写入 `hello fd 4`，重开验证内容。目标编号由客户端指定，未验证 relibc 自动选取空闲编号、替换已有标准输出或上游 printf 输出。
+- `create` 以只写、创建、截断标志和 0755 模式打开 `create.out`，写入上游的 13 字节并关闭。额外以只读方式重开，逐字节核对内容和 EOF。
+- `fsync` 在测试卷创建并写入 `sync`，以此替代上游的预置文件。以读写方式重开，同步返回 0，关闭后读回 `redox`。内存盘上的重新打开不能证明断电持久性。
+- `ftruncate` 创建 `ftruncate.out`，按描述符扩展到 100 字节。关闭后按路径重新打开并再次设置长度，模拟上游的 `truncate(path, 100)`。请求读取 101 字节时只返回 100 个零字节，末尾哨兵不变。用只读描述符截断返回 EBADF。
 
 ### AArch64 引导
 

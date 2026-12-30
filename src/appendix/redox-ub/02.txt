@@ -1,0 +1,35 @@
+error: Undefined Behavior: write access through <5841376> at alloc1950379[0x400] is forbidden
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/clone.rs:249:9
+    |
+249 |         *self = source.clone()
+    |         ^^^^^ Undefined Behavior occurred here
+    |
+    = help: this indicates a potential bug in the program: it performed an invalid operation, but the Tree Borrows rules it violated are still experimental
+    = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/tree-borrows.md for further information
+    = help: the accessed tag <5841376> is a child of the conflicting tag <5841250>
+    = help: the conflicting tag <5841250> has state Frozen which forbids this child write access
+help: the accessed tag <5841376> was created here
+   --> src/acpi/srat/mod.rs:64:5
+    |
+ 64 |     memories.fill(NumaMemory::default());
+    |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the conflicting tag <5841250> was created here, in the initial state Frozen
+   --> src/acpi/srat/mod.rs:57:13
+    |
+ 57 |             cpus.as_ptr().add(numa::MAX_DOMAINS) as *mut NumaMemory,
+    |             ^^^^^^^^^^^^^
+    = note: stack backtrace:
+            0: <numa::NumaMemory as core::clone::Clone>::clone_from
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/clone.rs:249:9: 249:14
+            1: <[numa::NumaMemory] as core::slice::specialize::SpecFill<numa::NumaMemory>>::spec_fill
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/specialize.rs:12:17: 12:38
+            2: core::slice::<impl [numa::NumaMemory]>::fill
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/slice/mod.rs:4185:9: 4185:53
+            3: acpi::srat::init::<rmm::x86_64::X8664Arch>
+                at src/acpi/srat/mod.rs:64:5: 64:41
+            4: numa::init::<rmm::x86_64::X8664Arch>
+                at src/numa.rs:92:9: 92:80
+            5: startup::memory::kmiri::miri_start
+                at src/startup/memory/kmiri.rs:102:9: 102:31
+
+error: aborting due to 1 previous error; 143 warnings emitted
