@@ -166,3 +166,7 @@ mmap 原程序打印的第二段长度为 3 页，实际请求 4 页。这里按
 | `os-test/basic/time/clock_gettime` | Sortix `a9a7b87c` 的 `basic/time/clock_gettime.c`，单调时钟调用成功、秒非负、纳秒小于十亿且非负 |
 
 按 `config/auto-test.toml` 关联 runner 和两种配方，记录上游版本、输入、判据、种子、工具链、工作区状态、运行结果和日志。未知 ID 返回 2，1 秒超时试验记录失败和退出码 124，显式 `--skip 原因` 单独标记。首次验证中三个 ID 经 Python 运行器执行，ACID 和 mmap 直接使用相同的内核单项入口。五项都是等价场景，不统计为原始发行版测试。
+
+### 2A.3　分离平台参数转换（Redox 目标类型检查通过）
+
+relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描述符检查、时间换算、映射参数与长度校验。信号包装、时区输出和原生系统调用仍在原平台路径。在 relibc 目录执行 `cargo +nightly-2026-07-21 check --locked --lib --target x86_64-unknown-redox -Zbuild-std=core,alloc`。此处使用本机已有的 7 月工具链，11 月 KMiri 工具链已移除 redox-rt 所用的 core::intrinsics::abort，不能直接检查整个 relibc。
