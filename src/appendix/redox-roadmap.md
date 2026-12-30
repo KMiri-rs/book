@@ -180,3 +180,9 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 ### 3.2　直接运行 RedoxFS 的 FileResource（已通过）
 
 `Redox/redoxfs` 中的 `./kmiri.sh resource` 命中 `independent_file_handles`。原生定向测试和 KMiri 均通过。原始资源实现的系统时钟在隔离环境下不可用，因此从挂载层提供时间，生产路径仍用 SystemTime，测试固定为纪元后 2 秒。三个句柄检查读写权限、追加忽略指定偏移、定点写入、重新打开后的 `abZdef` 及 EOF。这里直接调用资源方法，尚未走服务注册或内核转发。
+
+### 3.3　RedoxFS 请求分派（已通过）
+
+运行 `./kmiri.sh scheme`（在 Redox/redoxfs 目录）。构造带唯一 tag 的 Sqe，经过 redox-scheme 0.12 的 Request 解码、handle_sync、FileScheme 与实际内存盘事务，核对 Cqe 的 tag、返回类型、错误码与 POSITIONED 标志。创建 0600 文件，重复独占打开得到 EEXIST，另一用户打开得到 EACCES。写入、关闭、旧句柄 EBADF 和重开读回均符合预期。两个新句柄按不同偏移分别读回 `ox` 和 `re`。
+
+本用例没有内核进程管理器或套接字，依赖凭据查询的 unlinkat 明确返回 ENODEV。Redox 目标的原生挂载层仍打开真实能力，`cargo +nightly-2026-07-21 check --locked --lib --no-default-features --features std,log --target x86_64-unknown-redox -Zbuild-std=std,panic_abort` 通过。原版 redox-scheme 将 Sqe 的整数字段解码为指针时，Tree Borrows 提示可能漏检来源问题。保留该提示，未关闭隔离或别名检查。
