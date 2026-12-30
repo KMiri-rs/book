@@ -167,7 +167,7 @@ Rust 测例按仓库跟踪的源码中独立的 `#[test]` 和 `#[pollster::test]
 | 前期单元测试 | 1 | [01 工作窃取夹具](#redox-ub-01) · `bf4a35ed` |
 | 前期单核启动 | 2 | [02 SRAT 初始化](#redox-ub-02) · `658c581b`， [03 任务入口](#redox-ub-03) · `f80b5c0e` |
 | 路线图 0、1、2A（系统调用对照）、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#阶段验收范围) |
-| 2A 扩展：编译 relibc 原始实现 | 1 | [04 pthread 布局检查](#redox-ub-04) · `relibc/src/header/bits_pthread/mod.rs` |
+| 2A 扩展：编译 relibc 原始实现 | 1 | [04 pthread 布局检查](#redox-ub-04) · relibc `e33efe2c` |
 | **合计** | **4** | 运行时 3 处，编译期 1 处 |
 
 分支起点已包含的 RMM 非对齐访问修复
