@@ -292,3 +292,9 @@ KMiri 的 `user-flow-heap` 验证分配跨系统调用可用，`user-flow-foreig
 ### 3.15　在线服务断开（两轮通过）
 
 `./kmiri.sh program scheme/live-disconnect` 创建 RedoxFS 卷并发布根能力。服务收到 note 的 OpenAt，检查根资源编号和路径后直接关闭套接字，不回送完成消息。等待者收到 ENODEV，关闭未安装的 fd 3 得到 EBADF，关闭已失效的根能力得到 ENODEV。两次启动各回收两个任务，均剩 277 帧。这一项验证等待和清理，不把未执行的文件打开计为成功。
+
+### 5.4　内核栈回收检查与原生构建
+
+AArch64 的脚本入口在 ENOSYS 后关机，Rust 程序还会回收任务。第一轮 Rust 程序退出时，Kstack::drop 读栈指针触发 `unsupported operation: inline assembly is not supported`。这个保护只比较地址范围。两个架构在 KMiri 下共用当前解释器栈中局部变量的地址，原生内核仍读取硬件栈指针。两种原生目标的内核类型检查均通过。
+
+x86-64 构建保留 9 项既有未使用代码警告。AArch64 构建有 52 项警告，其中 21 项涉及原生 IRQ_CHIP 可变静态引用，另 31 项为未使用代码。原生中断控制器的同步需要单独验证。KMiri 的定向启动不能验证真实中断控制器，也没有通过关闭 lint 来消除这些警告。
