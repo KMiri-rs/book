@@ -4,7 +4,7 @@
 
 ## 基线与仓库分工
 
-合并上游内核 `6875d39e` 后，原有单测从 29 项变为 [25 项](redox.md)。本轮按改动定向复测 14 项。另有三个启动入口，`boot` 验证内存、调度和定时唤醒，`user` 经 kmain 运行 12 步脚本，`program` 运行可选择的 Rust 程序。脚本验证 ENOSYS 后关机，Rust 程序经内核退出和 BSP 回收后关机。RedoxFS 的 8 项独立测试、5 项用户态等价场景和 4 项内核 scheme 场景分开统计。3.8 至 3.10 合计为一个跨仓库的分步验证场景，另列统计。
+合并上游内核 `6875d39e` 后，原有单测从 29 项变为 [25 项](redox.md)。本轮按改动定向复测 14 项。另有三个启动入口，`boot` 验证内存、调度和定时唤醒，`user` 经 kmain 运行 12 步脚本，`program` 运行可选择的 Rust 程序。脚本验证 ENOSYS 后关机，Rust 程序经内核退出和 BSP 回收后关机。RedoxFS 的 8 项独立测试、6 项用户态等价场景和 4 项内核 scheme 场景分开统计。3.8 至 3.10 合计为一个跨仓库的分步验证场景，另列统计。
 
 下表记录制定计划时的本地提交。后三个仓库是 Redox 的子模块，分支均为 `kmiri`。它们的测试尚未计入上述结果。
 
@@ -236,3 +236,9 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 ### 4.3　固定单项运行器的脚本输入（已通过）
 
 单项测试运行期间修改 kmiri.sh 会让 Bash 在内核正常退出后读到错位的脚本尾部，曾导致 relibc/unistd/write 输出两次 Hello World! 后仍以语法错误结束。redox-os 的 scripts/kmiri-case.py 现在只读取一次脚本，计算两处摘要并把同一份内容交给 Bash，保留原脚本名和参数。定向检查确认只读取一次，两个摘要一致，显式跳过仍记为 skipped。再次运行 relibc/unistd/write，记录为 passed，退出码 0，输出两次 Hello World!，两轮回收后均为 277 帧。快照仅覆盖启动脚本，编译源码仍取自工作区。
+
+### 2A.5　管道继承、阻塞读取和 EOF（等价场景已通过）
+
+在 Redox 目录运行 `python3 redox-os/scripts/kmiri-case.py relibc/unistd/pipe 新结果目录`。父任务从 Pipe 根打开读端，复制 write 端。测试入口调用内核 FdTbl::try_clone 为子任务建立独立文件表，两端共享原文件描述。父任务关闭写端并请求读 19 字节，子任务关闭读端、写入 12 字节并关闭写端。父任务读到 Hello World!，其余八字节保持为零，再读得到 EOF。两次输出都与 tests/expected/unistd/pipe.stdout 相符，两轮退出后均为 277 帧。
+
+子任务使用新映射和指定的 Rust 入口，写入调用复用 relibc 参数检查。没有执行 C 程序或完整的 fork，BSP 观察两个任务退出。原始 pipe.c 也没有调用 wait。
