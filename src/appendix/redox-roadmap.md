@@ -170,3 +170,9 @@ mmap 原程序打印的第二段长度为 3 页，实际请求 4 页。这里按
 ### 2A.3　分离平台参数转换（Redox 目标类型检查通过）
 
 relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描述符检查、时间换算、映射参数与长度校验。信号包装、时区输出和原生系统调用仍在原平台路径。在 relibc 目录执行 `cargo +nightly-2026-07-21 check --locked --lib --target x86_64-unknown-redox -Zbuild-std=core,alloc`。此处使用本机已有的 7 月工具链，11 月 KMiri 工具链已移除 redox-rt 所用的 core::intrinsics::abort，不能直接检查整个 relibc。
+
+### 2A.4　KMiri 执行共享的 relibc 平台代码（3 项通过）
+
+再次用 `redox-os/scripts/kmiri-case.py` 选择 `relibc/unistd/write`、`relibc/time/gettimeofday` 和 `relibc/sys_mman/mmap`。三次均返回 0，各有两次任务退出，回收后都为 277 帧。用户程序现在编译 relibc 的同一份 calls.rs。附加判据包括负描述符在调用前返回 EBADFD，关闭后的描述符由内核返回 EBADF；时间读取失败传播 EFAULT；零长度和长度溢出分别返回 EINVAL 和 ENOMEM，非匿名映射保留文件描述符与偏移。
+
+这是原有三个等价场景的覆盖加深，不增加用例总数。共享代码实际运行了，但底层传输仍由 kmiri-user 操作用户映射，未执行 C 入口、完整的 Pal 调用链或 redox-rt 的信号包装。
