@@ -214,3 +214,7 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 内核提交 `5a59ec6f` 修改了原生 scheme 的关闭逻辑。等待者持有 UserInner 的强引用，原先只有成功取得唯一所有权才进入清理。现在关闭套接字时在队列锁内标记断开，阻止新调用入队，将普通等待请求置为 ENODEV 并唤醒调用者，在锁外释放随请求传递的描述符。两轮客户端均收到 ENODEV，关闭未分配的 fd 3 得到 EBADF，关闭失效根得到 ENODEV。四个任务正常退出，两轮均为 277 帧，退出码 0。
 
 本次验证覆盖单核普通 OpenAt 等待。未覆盖文件映射请求、调用者被终止后已移交给服务端的映射或多核抢占。内核 IPC 和独立 RedoxFS 请求分派仍分别运行，尚未在线挂载 RedoxFS。
+
+### 0.3　补齐文件服务的 ABI 对照（62 个字段一致）
+
+在 Redox 目录运行 `python3 tools/check-abi.py`。对照当前内核、relibc 与 RedoxFS 锁定的 syscall 定义，补入 15 项，包括服务发布用的 NewFdParams 布局、复制描述符与非阻塞设置、独占创建标志、POSITIONED、CloseMsg 和错误码。三份输出均为 62 项，字段名和值相同。该结果只覆盖列出的 x86-64 接口。
