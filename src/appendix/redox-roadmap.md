@@ -252,3 +252,7 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 ### 3.11　服务的私有堆和确定性磁盘（已通过）
 
 KMiri 的 `user-flow-heap` 验证分配跨系统调用可用，`user-flow-foreign-heap` 验证另一执行流不能释放这块内存。RedoxFS 的用户服务和独立测试共用请求分派。用户任务不能访问宿主随机源的全局缓存，故仅在 Miri 的未加密测试盘格式化入口指定固定卷标识。原生 `reopen_after_rename_and_delete` 和 Miri `scheme_roundtrip` 均通过。后者仍报告 redox-scheme 0.12 的整数转指针警告。
+
+### 3.12　在线 RedoxFS 单客户端读写（两轮通过）
+
+`./kmiri.sh program scheme/live` 同时运行服务和客户端。客户端在根描述符 2 下独占创建 `note`，得到描述符 3，写入 `redox` 后关闭，重新打开读回相同的五个字节。服务从套接字 1 读取 64 字节请求，在私有缓冲区调用 FileScheme，再按原 tag 回送 16 字节应答。关闭通知不回包。两轮共四个任务正常退出，每轮回收后为 277 帧。
