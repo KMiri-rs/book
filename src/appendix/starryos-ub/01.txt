@@ -1,0 +1,21 @@
+error: Undefined Behavior: constructing invalid value of type &[u8]: encountered a dangling reference (0x3fffffb0[noalloc] has no provenance)
+--> platforms/axplat-dyn/src/kmiri_boot.rs:28:34
+ |
+ = note: Undefined Behavior occurred here
+ |
+ = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+ = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+ = note: this is on thread `unnamed-1`
+ = note: stack backtrace:
+         0: axplat_dyn::bootargs
+             at platforms/axplat-dyn/src/kmiri_boot.rs:28:35: 28:94
+         1: ax_hal::boot::bootargs
+             at os/arceos/modules/axhal/src/boot.rs:11:29: 11:51
+         2: ax_std::os::arceos::modules::ax_runtime::rust_main
+             at os/arceos/modules/axruntime/src/bootstrap.rs:129:54: 129:78
+note: the last function in that backtrace got called indirectly due to this code
+--> components/axcpu/src/context/kmiri.rs:31:26
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error

@@ -1,0 +1,51 @@
+error: Undefined Behavior: trying to retag from <8986965> for SharedReadWrite permission at alloc3144684[0x0], but that tag does not exist in the borrow stack for this location
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18
+     |
+ 453 |         unsafe { &*self.as_ptr().cast_const() }
+     |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this error occurs as part of retag at alloc3144684[0x0..0x38]
+     |
+     = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
+     = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
+help: <8986965> was created by a SharedReadWrite retag at offsets [0x10..0x28]
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/cell.rs:2439:9
+     |
+2439 |         self as *const UnsafeCell<T> as *const T as *mut T
+     |         ^^^^
+     = note: this is on thread `unnamed-1`
+     = note: stack backtrace:
+             0: core::ptr::NonNull::<alloc::rcs::arc::ArcInner<compat::drm::sync::fence::FenceWaiter>>::as_ref::<'_>
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18: 453:46
+             1: ringbuf::Arc::<compat::drm::sync::fence::FenceWaiter>::inner
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/rcs/arc.rs:2229:18: 2229:35
+             2: <ringbuf::Arc<compat::drm::sync::fence::FenceWaiter> as core::ops::Deref>::deref
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/rcs/arc.rs:2564:10: 2564:22
+             3: compat::drm::sync::fence::fence_waiter_callback
+                 at os/StarryOS/kernel/src/compat/drm/sync/fence.rs:367:5: 367:17
+             4: compat::drm::sync::dma_fence::signal_with_lock
+                 at os/StarryOS/kernel/src/compat/drm/sync/dma_fence.rs:709:22: 709:36
+             5: compat::drm::sync::dma_fence::dma_fence_signal
+                 at os/StarryOS/kernel/src/compat/drm/sync/dma_fence.rs:732:14: 732:43
+             6: compat::drm::syncobj::tests::syncobj_availability_and_completion_wake_their_registered_waiters::{closure#0}
+                 at os/StarryOS/kernel/src/compat/drm/syncobj.rs:691:18: 691:50
+             7: compat::drm::syncobj::tests::syncobj_availability_and_completion_wake_their_registered_waiters
+                 at os/StarryOS/kernel/src/compat/drm/syncobj.rs:645:5: 645:22
+             8: axtest::executor::run_inline
+                 at components/axtest/axtest/src/executor.rs:77:8: 77:17
+             9: axtest::AxTestInitBuilder::run_with_executor_name
+                 at components/axtest/axtest/src/executor.rs:188:9: 188:28
+             10: axtest::AxTestInitBuilder::run_single_test
+                 at components/axtest/axtest/src/executor.rs:196:36: 196:97
+             11: axtest::AxTestInitBuilder::run_tests
+                 at components/axtest/axtest/src/executor.rs:308:26: 308:52
+             12: kmiri::main
+                 at os/StarryOS/kernel/src/axtest_kernel.rs:63:23: 68:25
+             13: ax_runtime::ax_app_entry
+                 at os/arceos/modules/axruntime/src/lib.rs:163:9: 163:15
+             14: ax_runtime::rust_main
+                 at os/arceos/modules/axruntime/src/bootstrap.rs:296:5: 296:26
+note: the last function in that backtrace got called indirectly due to this code
+    --> components/axcpu/src/context/kmiri.rs:36:26
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error

@@ -1,0 +1,52 @@
+error: Undefined Behavior: trying to retag from <11485296> for Unique permission at alloc3197629[0x0], but that tag only grants SharedReadOnly permission for this location
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:1700:9
+     |
+1700 |         Box(unsafe { BoxRaw::new_unchecked(raw) }, alloc)
+     |         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this error occurs as part of retag at alloc3197629[0x0..0x28]
+     |
+     = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
+     = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
+help: <11485296> was created by a SharedReadOnly retag at offsets [0x0..0x18]
+    --> os/arceos/modules/axruntime/src/thread/address_space.rs:1244:14
+     = note: this is on thread `unnamed-4`
+     = note: stack backtrace:
+             0: alloc::boxed::Box::<ax_runtime::thread::address_space::RuntimeAddressSpace>::from_raw_in
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:1700:9: 1700:58
+             1: alloc::boxed::Box::<ax_runtime::thread::address_space::RuntimeAddressSpace>::from_raw
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:1444:18: 1444:48
+             2: ax_runtime::thread::address_space::destroy_runtime_address_space
+                 at os/arceos/modules/axruntime/src/thread/address_space.rs:1247:19: 1247:37
+             3: <ax_runtime::thread::runtime_impl::ArceOsTaskRuntime as ax_task::runtime::TaskRuntime>::destroy_address_space
+                 at os/arceos/modules/axruntime/src/thread/runtime_impl.rs:526:13: 526:57
+             4: ax_runtime::thread::runtime_impl::_::__export
+                 at components/ax-task/src/runtime/interface.rs:34:1: 34:56
+             5: ax_task::runtime::task_runtime::destroy_address_space
+                 at components/ax-task/src/runtime/interface.rs:34:1: 34:56
+             6: ax_task::sched::system::task_system::deferred_work::<impl ax_task::runtime::TaskSystem>::reclaim_pending_address_space
+                 at components/ax-task/src/sched/system/task_system/deferred_work.rs:302:15: 302:58
+             7: ax_task::sched::system::task_system::deferred_work::<impl ax_task::runtime::TaskSystem>::reclaim_one_resource
+                 at components/ax-task/src/sched/system/task_system/deferred_work.rs:276:16: 276:52
+             8: ax_task::sched::system::task_system::deferred_work::<impl ax_task::runtime::TaskSystem>::service_deferred_task_work::{closure#0}
+                 at components/ax-task/src/sched/system/task_system/deferred_work.rs:179:61: 179:88
+             9: ax_task::sched::system::task_system::deferred_work::<impl ax_task::runtime::TaskSystem>::service_deferred_task_work
+                 at components/ax-task/src/sched/system/task_system/deferred_work.rs:135:23: 208:13
+             10: ax_task::runtime::service::reclaim::service_task_work_pass
+                 at components/ax-task/src/runtime/service/reclaim.rs:150:11: 150:51
+             11: ax_task::runtime::service::reclaim::task_work_service_loop
+                 at components/ax-task/src/runtime/service/reclaim.rs:105:21: 105:75
+             12: ax_task::runtime::service::reclaim::task_work_service_entry
+                 at components/ax-task/src/runtime/service/reclaim.rs:84:8: 84:32
+             13: <fn() {ax_task::runtime::service::reclaim::task_work_service_entry} as core::ops::FnOnce<()>>::call_once - shim(fn() {ax_task::runtime::service::reclaim::task_work_service_entry})
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+             14: <fn() {ax_task::runtime::service::reclaim::task_work_service_entry} as core::ops::FnOnce<()>>::call_once - shim(vtable)
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+             15: <alloc::boxed::Box<dyn core::ops::FnOnce() + core::marker::Send> as core::ops::FnOnce<()>>::call_once
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:2466:9: 2466:52
+             16: ax_task::thread::execution::thread_entry
+                 at components/ax-task/src/thread/execution.rs:208:5: 208:12
+             17: ax_hal::context::TaskContext::init_stack::start
+                 at components/axcpu/src/context/kmiri.rs:63:22: 63:29
+note: the last function in that backtrace got called indirectly due to this code
+    --> components/axcpu/src/context/kmiri.rs:67:12
+
+error: aborting due to 1 previous error

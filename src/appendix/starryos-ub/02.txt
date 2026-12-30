@@ -1,0 +1,50 @@
+error: Undefined Behavior: trying to retag from <6426054> for SharedReadOnly permission at alloc2360538[0x8], but that tag does not exist in the borrow stack for this location
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18
+    |
+453 |         unsafe { &*self.as_ptr().cast_const() }
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^ this error occurs as part of retag at alloc2360538[0x8..0x18]
+    |
+    = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
+    = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
+help: <6426054> was created by a SharedReadOnly retag at offsets [0x0..0x8]
+   --> components/scope-local/src/boxed.rs:23:35
+    = note: this is on thread `unnamed-1`
+    = note: stack backtrace:
+            0: core::ptr::NonNull::<core::option::Option<ax_fs_ng::FsContextScope>>::as_ref::<'_>
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/non_null.rs:453:18: 453:46
+            1: <scope_local::boxed::ItemBox as core::convert::AsRef<core::option::Option<ax_fs_ng::FsContextScope>>>::as_ref
+                at components/scope-local/src/boxed.rs:97:18: 97:54
+            2: scope_local::item::LocalItem::<core::option::Option<ax_fs_ng::FsContextScope>>::with::<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@ax_fs_ng::current_fs_context::{closure#0}}>::{closure#0}::{closure#0}
+                at components/scope-local/src/item.rs:115:35: 115:48
+            3: core::option::Option::<&scope_local::boxed::ItemBox>::map::<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@scope_local::item::LocalItem<core::option::Option<ax_fs_ng::FsContextScope>>::with<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@ax_fs_ng::current_fs_context::{closure#0}}>::{closure#0}::{closure#0}}>
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1165:29: 1165:33
+            4: scope_local::scope::ActiveScope::try_with_item::<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@scope_local::item::LocalItem<core::option::Option<ax_fs_ng::FsContextScope>>::with<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@ax_fs_ng::current_fs_context::{closure#0}}>::{closure#0}::{closure#0}}>
+                at components/scope-local/src/scope.rs:889:9: 891:28
+            5: scope_local::item::LocalItem::<core::option::Option<ax_fs_ng::FsContextScope>>::with::<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@ax_fs_ng::current_fs_context::{closure#0}}>::{closure#0}
+                at components/scope-local/src/item.rs:111:21: 116:23
+            6: ax_hal::percpu::with_cpu_pin::<core::option::Option<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>>, {closure@scope_local::item::LocalItem<core::option::Option<ax_fs_ng::FsContextScope>>::with<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@ax_fs_ng::current_fs_context::{closure#0}}>::{closure#0}}>
+                at components/cpu-local/src/pin.rs:127:8: 127:23
+            7: scope_local::item::LocalItem::<core::option::Option<ax_fs_ng::FsContextScope>>::with::<alloc::sync::Arc<ax_sync::mutex::Mutex<ax_fs_ng::FsContext>>, {closure@ax_fs_ng::current_fs_context::{closure#0}}>
+                at components/scope-local/src/item.rs:110:17: 117:19
+            8: ax_fs_ng::current_fs_context
+                at fs/ax-fs-ng/src/fs_core/context.rs:100:5: 105:7
+            9: starry_kernel::file::fs::current_fs_snapshot
+                at os/StarryOS/kernel/src/file/fs.rs:42:19: 42:54
+            10: starry_kernel::file::fs::fs_snapshot
+                at os/StarryOS/kernel/src/file/fs.rs:58:14: 58:35
+            11: starry_kernel::pseudofs::mount_all
+                at os/StarryOS/kernel/src/pseudofs/mod.rs:66:14: 66:72
+            12: starry_kernel::entry::init_candidates
+                at os/StarryOS/kernel/src/entry.rs:70:5: 70:26
+            13: main
+                at os/StarryOS/starryos/src/main.rs:115:5: 115:79
+            14: ax_std::os::arceos::modules::ax_runtime::ax_app_entry
+                at os/arceos/modules/axruntime/src/lib.rs:163:9: 163:15
+            15: ax_std::os::arceos::modules::ax_runtime::rust_main
+                at os/arceos/modules/axruntime/src/bootstrap.rs:296:5: 296:26
+note: the last function in that backtrace got called indirectly due to this code
+   --> components/axcpu/src/context/kmiri.rs:34:26
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error

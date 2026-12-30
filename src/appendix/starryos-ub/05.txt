@@ -1,0 +1,60 @@
+test item::tests::registry_distinguishes_same_type ... warning: integer-to-pointer cast
+   --> components/scope-local/src/item.rs:35:46
+    |
+ 35 |         unsafe { core::slice::from_raw_parts(start as *const Item, len) }
+    |                                              ^^^^^^^^^^^^^^^^^^^^ integer-to-pointer cast
+    |
+    = help: this program is using integer-to-pointer casts or (equivalently) `ptr::with_exposed_provenance`, which means that Miri might miss pointer bugs in this program
+    = help: see https://doc.rust-lang.org/nightly/std/ptr/fn.with_exposed_provenance.html for more details on that operation
+    = help: to ensure that Miri does not miss bugs in your program, use Strict Provenance APIs (https://doc.rust-lang.org/nightly/std/ptr/index.html#strict-provenance, https://crates.io/crates/sptr) instead
+    = help: you can then set `MIRIFLAGS=-Zmiri-strict-provenance` to ensure you are not relying on `with_exposed_provenance` semantics
+    = help: alternatively, `MIRIFLAGS=-Zmiri-permissive-provenance` disables this warning
+    = note: this is on thread `item::tests::re`
+    = note: stack backtrace:
+            0: <item::Registry as core::ops::Deref>::deref
+                at components/scope-local/src/item.rs:35:46: 35:66
+            1: scope::ScopeInner::len
+                at components/scope-local/src/scope.rs:293:9: 293:23
+            2: scope::ScopeInner::layout
+                at components/scope-local/src/scope.rs:297:47: 297:58
+            3: scope::ScopeInner::new
+                at components/scope-local/src/scope.rs:301:22: 301:36
+            4: scope::Scope::new
+                at components/scope-local/src/scope.rs:262:29: 262:46
+            5: item::tests::registry_distinguishes_same_type
+                at components/scope-local/src/item.rs:328:25: 328:37
+            6: item::tests::registry_distinguishes_same_type::{closure#0}
+                at components/scope-local/src/item.rs:327:42: 327:42
+note: the last function in that backtrace got called indirectly due to this code
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/sys/thread/unix.rs:108:19
+    |
+108 |         let ret = libc::pthread_create(&mut native, attr.get(), thread_start, data as *mut _);
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: Undefined Behavior: creating allocation with size 0
+   --> components/scope-local/src/scope.rs:302:41
+    |
+302 |         let ptr = NonNull::new(unsafe { alloc(layout) })
+    |                                         ^^^^^^^^^^^^^ Undefined Behavior occurred here
+    |
+    = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+    = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+    = note: this is on thread `item::tests::re`
+    = note: stack backtrace:
+            0: scope::ScopeInner::new
+                at components/scope-local/src/scope.rs:302:41: 302:54
+            1: scope::Scope::new
+                at components/scope-local/src/scope.rs:262:29: 262:46
+            2: item::tests::registry_distinguishes_same_type
+                at components/scope-local/src/item.rs:328:25: 328:37
+            3: item::tests::registry_distinguishes_same_type::{closure#0}
+                at components/scope-local/src/item.rs:327:42: 327:42
+note: the last function in that backtrace got called indirectly due to this code
+   --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/sys/thread/unix.rs:108:19
+    |
+108 |         let ret = libc::pthread_create(&mut native, attr.get(), thread_start, data as *mut _);
+    |                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error; 1 warning emitted

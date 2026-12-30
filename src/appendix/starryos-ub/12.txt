@@ -1,0 +1,51 @@
+error: Undefined Behavior: not granting access to tag <9497555> because that would remove [SharedReadOnly for <9919141>] which is strongly protected (i.e. it is in use as a function argument)
+   --> os/StarryOS/kernel/src/compat/drm/runtime/list.rs:131:9
+    |
+131 |         (*first).prev = head;
+    |         ^^^^^^^^^^^^^^^^^^^^ Undefined Behavior occurred here
+    |
+    = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
+    = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
+help: <9497555> was created by a Unique retag at offsets [0x0..0x50]
+   --> os/StarryOS/kernel/src/compat/drm/session/event_cleanup.rs:523:29
+    |
+523 |         let mut delivered = Callback::new();
+    |                             ^^^^^^^^^^^^^^^
+help: <9919141> is this argument
+   --> os/StarryOS/kernel/src/compat/drm/session/event_cleanup.rs:500:13
+    |
+500 | /             self.notified
+501 | |                 .wait_timeout_until(core::time::Duration::from_secs(5), || {
+502 | |                     self.count.load(Ordering::Acquire) == 1
+503 | |                 });
+    | |__________________^
+    = note: this is on thread `unnamed-11`
+    = note: stack backtrace:
+            0: compat::drm::runtime::list::list_splice_init
+                at os/StarryOS/kernel/src/compat/drm/runtime/list.rs:131:9: 131:29
+            1: compat::drm::sync::dma_fence::signal_with_lock
+                at os/StarryOS/kernel/src/compat/drm/sync/dma_fence.rs:687:9: 687:61
+            2: compat::drm::sync::dma_fence::dma_fence_signal
+                at os/StarryOS/kernel/src/compat/drm/sync/dma_fence.rs:732:14: 732:43
+            3: compat::drm::sync::dma_fence_array::array_deferred_work
+                at os/StarryOS/kernel/src/compat/drm/sync/dma_fence_array.rs:276:9: 276:59
+            4: compat::drm::runtime::workqueue::workqueue_worker
+                at os/StarryOS/kernel/src/compat/drm/runtime/workqueue.rs:379:22: 379:36
+            5: compat::drm::runtime::workqueue::spawn_worker::{closure#0}
+                at os/StarryOS/kernel/src/compat/drm/runtime/workqueue.rs:240:71: 240:94
+            6: <{closure@os/StarryOS/kernel/src/compat/drm/runtime/workqueue.rs:240:63: 240:70} as core::ops::FnOnce<()>>::call_once - shim(vtable)
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+            7: <alloc::boxed::Box<dyn core::ops::FnOnce() + core::marker::Send> as core::ops::FnOnce<()>>::call_once
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:2466:9: 2466:52
+            8: <alloc::boxed::Box<dyn core::ops::FnOnce() + core::marker::Send> as core::ops::FnOnce<()>>::call_once - shim(vtable)
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+            9: <alloc::boxed::Box<dyn core::ops::FnOnce() + core::marker::Send> as core::ops::FnOnce<()>>::call_once
+                at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:2466:9: 2466:52
+            10: ax_task::thread::execution::thread_entry
+                at components/ax-task/src/thread/execution.rs:208:5: 208:12
+            11: ax_hal::context::TaskContext::init_stack::start
+                at components/axcpu/src/context/kmiri.rs:63:22: 63:29
+note: the last function in that backtrace got called indirectly due to this code
+   --> components/axcpu/src/context/kmiri.rs:67:12
+
+error: aborting due to 1 previous error

@@ -1,0 +1,50 @@
+error: Undefined Behavior: trying to retag from <wildcard> for SharedReadWrite permission at alloc2953842[0x0], but no exposed tags have suitable permission in the borrow stack for this location
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/sync/atomic.rs:2945:26
+     |
+2945 |                   unsafe { &*ptr.cast() }
+     |                            ^^^^^^^^^^^^ this error occurs as part of retag at alloc2953842[0x0..0x4]
+...
+4116 | / atomic_int! {
+4117 | |     target_has_atomic_load_store = "32",
+4118 | |     target_has_atomic = "32",
+4119 | |     target_has_atomic_primitive_alignment = "32",
+...    |
+4132 | |     u32 AtomicU32
+4133 | | }
+     | |_- in this macro invocation
+     |
+     = help: this indicates a potential bug in the program: it performed an invalid operation, but the Stacked Borrows rules it violated are still experimental
+     = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/stacked-borrows.md for further information
+     = note: this is on thread `unnamed-12`
+     = note: stack backtrace:
+             0: core::sync::atomic::Atomic::<u32>::from_ptr::<'_>
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/sync/atomic.rs:2945:26: 2945:38
+             1: ax_cpu::arch::riscv64::uspace::kmiri::with_word::<{closure@ax_cpu::user::user_read_u32::{closure#0}}>::{closure#0}
+                 at components/axcpu/src/arch/riscv64/uspace/kmiri.rs:116:29: 116:92
+             2: core::option::Option::<usize>::map::<u32, {closure@ax_cpu::arch::riscv64::uspace::kmiri::with_word<{closure@ax_cpu::user::user_read_u32::{closure#0}}>::{closure#0}}>
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/option.rs:1165:29: 1165:33
+             3: ax_cpu::arch::riscv64::uspace::kmiri::with_word::<{closure@ax_cpu::user::user_read_u32::{closure#0}}>
+                 at components/axcpu/src/arch/riscv64/uspace/kmiri.rs:113:18: 118:7
+             4: ax_cpu::user::user_read_u32
+                 at components/axcpu/src/arch/riscv64/uspace/kmiri.rs:131:14: 131:83
+             5: ax_cpu::user::user_cmpxchg_u32
+                 at components/axcpu/src/arch/riscv64/uspace/kmiri.rs:168:29: 168:51
+             6: mm::access::UserAccess::<mm::access::NoFault>::cmpxchg_u32
+                 at os/StarryOS/kernel/src/mm/access.rs:280:13: 284:14
+             7: mm::access::compare_exchange_user_u32_nofault
+                 at os/StarryOS/kernel/src/mm/access.rs:631:5: 633:44
+             8: task::ops::robust_owner_death_preserves_concurrent_waiters::{closure#0}::{closure#0}
+                 at os/StarryOS/kernel/src/task/ops.rs:973:21: 973:55
+             9: <{closure@os/StarryOS/kernel/src/task/ops.rs:947:13: 947:15} as core::ops::FnOnce<()>>::call_once - shim(vtable)
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ops/function.rs:250:5: 250:71
+             10: <alloc::boxed::Box<dyn core::ops::FnOnce() + core::marker::Send> as core::ops::FnOnce<()>>::call_once
+                 at /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/boxed.rs:2466:9: 2466:52
+             11: ax_task::thread::execution::thread_entry
+                 at components/ax-task/src/thread/execution.rs:208:5: 208:12
+             12: ax_hal::context::TaskContext::init_stack::start
+                 at components/axcpu/src/context/kmiri.rs:63:22: 63:29
+note: the last function in that backtrace got called indirectly due to this code
+    --> components/axcpu/src/context/kmiri.rs:67:12
+     = note: this error originates in the macro `atomic_int` (in Nightly builds, run with -Z macro-backtrace for more info)
+
+error: aborting due to 1 previous error
