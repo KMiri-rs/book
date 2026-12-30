@@ -190,3 +190,7 @@ relibc 的 `src/platform/redox/calls.rs` 由原有平台入口调用，负责描
 ### 3.4　内核服务套接字生命周期（已通过）
 
 在 Redox 目录运行 `./kmiri.sh program scheme/socket`。从引导页读取管理能力，先检查错误的创建参数返回 EINVAL，再创建服务套接字。非阻塞空读返回 EAGAIN。复制资源 37 的描述符，第一次关闭不产生消息，最后一次关闭只收到一条 64 字节的 CloseMsg。断开服务后读和关闭返回 ENODEV，再访问已关闭的描述符返回 EBADF。两轮退出后均占用 277 帧。本场景由同一个用户任务持有服务和资源描述符。
+
+### 4.1　补全单项运行记录的输入摘要
+
+`result.json` 保留原有字段，并在 sha256 下按聚合仓库相对路径记录构建配置、锁文件、选择器、auto-test 清单、共享的 calls.rs 和两个用户程序 crate 的源码。以 `relibc/unistd/write` 和 `--skip metadata` 定向检查了 skipped 状态及 ipc.rs、calls.rs、kmiri-user/src/lib.rs 的摘要。此项只验证记录格式，不计为用户程序通过。
