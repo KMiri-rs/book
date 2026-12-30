@@ -160,3 +160,7 @@ logs=$(mktemp -d)
 ### 块设备
 
 `./kmiri.sh block` 只在命令行标记为 block 时执行。成功日志依次包含 `Redox block cancellation OK`、`Redox block IRQ and IOERR OK` 和 `Redox block DMA released`。磁盘由解释器初始化，测试不读写宿主块设备。
+
+### 在线断开
+
+`./kmiri.sh program scheme/live-disconnect` 在收到 OpenAt 后关闭套接字。查看客户端的三次返回值，依次为 −19、−9、−19。只有服务和客户端都正常退出、两轮资源计数一致时，才会显示 `Redox program exit OK`。
