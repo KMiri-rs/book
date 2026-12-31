@@ -24,7 +24,7 @@ r[redox.tests.levels]
 上游纯库测试若无需进入内核，另行统计。
 
 [Redox 适配总表](redox.md)中最初记录的 10 个 Rust 场景采用较宽的统计口径。
-[按执行路径复核](redox-userspace-support.md#r-redox.user.library.coverage)后，9 项为 L1，其中 [管道测试](redox-userspace-support.md#r-redox.user.fork)按 `pipe.c` 的判据评定，另有 1 项是 ACID 原始 syscall 接口验证。运行器的 `Rust equivalent` 标签仅说明使用了 Rust 测试入口，等级见 `audit_level`。
+[按执行路径复核](redox-userspace-support.md#r-redox.user.library.coverage)后，9 项为 L1，其中 [管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)按 `pipe.c` 的判据评定，另有 1 项是 ACID 原始 syscall 接口验证。运行器的 `Rust equivalent` 标签仅说明使用了 Rust 测试入口，等级见 `audit_level`。
 
 ## 转换与审查清单
 r[redox.tests.checklist]
@@ -172,7 +172,7 @@ r[redox.tests.libc.order]
 | 2 | `fcntl/create` 经 `creat → open → Sys::openat → libredox::openat → path::openat`，再经原始 `write` 和 `close` | 验证可变参数中的模式、umask、相对路径、自动编号和关闭后的表状态。上游标准输出为空，重开读回 13 字节。 |
 | 3 | `unistd/fsync`、`unistd/ftruncate` 经对应 libc 入口和在线 RedoxFS | 保留上游文件准备条件、描述符操作与路径操作的区别。检查同步、长度、只读拒绝、短读尾部和 EOF。 |
 | 4 | `unistd/dup` 经 `Pal::dup → fcntl(F_DUPFD)` 和 `redox_rt::sys::dup2 → fdcntl` | 自动选择空闲编号，替换已占用的标准输出，验证原始 printf 输出、文件内容和共享偏移。 |
-| 5 | [`unistd/pipe` 调用 relibc 的单线程 fork](redox-userspace-support.md#r-redox.user.fork.example) | 区分执行流与 PID，核对父子返回、页隔离、12 字节消息、EOF 和两次退出。拒绝旧的独立子程序入口。 |
+| 5 | [`unistd/pipe` 调用 relibc 的单线程 fork](redox-userspace-support/fork.md#r-redox.user.fork.example) | 区分执行流与 PID，核对父子返回、页隔离、12 字节消息、EOF 和两次退出。拒绝旧的独立子程序入口。 |
 
 `creat` 内部实际调用可变参数函数 `open`。先单独验证解释器能传递并读取 `mode_t`。
 若可变参数、TLS、信号或 stdio 尚未支持，记录首个受阻调用与诊断。绕过该调用的结果按实际等级保留，

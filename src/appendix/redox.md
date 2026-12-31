@@ -61,7 +61,7 @@ r[redox.coverage.system]
 | Sortix os-test | 6,088 | 3,917 | 2,171 | 0 | 1 | 0.016% | 0.046% | 0 |
 | **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **1** |
 
-按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，10 个 ID 中有 9 个调用原始 relibc。relibc 套件的 8 项和 Sortix 的单调时钟测试达到 L1。[管道测试](redox-userspace-support.md#r-redox.user.fork)覆盖单线程父子分支和写时复制。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
+按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，10 个 ID 中有 9 个调用原始 relibc。relibc 套件的 8 项和 Sortix 的单调时钟测试达到 L1。[管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)覆盖单线程父子分支和写时复制。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
 
 “运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价场景覆盖面，不能用作原始套件通过率。
 UB 只统计实际跑通这些场景时首次暴露的独立根因。
