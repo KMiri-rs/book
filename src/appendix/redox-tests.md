@@ -1,10 +1,12 @@
 # Redox 测试的 Rust 重写规则
+r[redox.tests.overview]
 
 将上游 C 测试迁移到 KMiri 时，优先只翻译测试程序，保留原始 relibc 和 Redox 内核的执行路径。
 这样 KMiri 可以检查 C ABI 入口的裸指针访问、参数转换、errno 处理、描述符管理以及内核中的内存访问。
 直接发起系统调用也能验证内核行为，但无法据此判断被绕过的 relibc 代码是否正确。
 
 ## 如何判定适配等级
+r[redox.tests.levels]
 
 先核对上游测试要验证的行为，再根据实际执行路径分级。**Rust 重写以 L1 为目标。**
 
@@ -23,6 +25,7 @@
 逐项审计前，不能把这 10 项全部计为 L1。运行器的 `Rust equivalent` 标签仅说明使用了 Rust 重写入口。
 
 ## 转换与审查清单
+r[redox.tests.checklist]
 
 | 检查项 | 要求 |
 | --- | --- |
@@ -37,9 +40,10 @@
 | 测试替身 | 可以准备初始数据，不能直接填入被测操作的预期结果。记录哪些外部资源由内存盘或其他模型提供。 |
 | 可复现性 | 保存运行命令、源码版本、输入摘要、种子、检查选项、日志、实际结果和仍未覆盖的部分。 |
 
-## 示例一：文件创建
+## 测例：文件创建
+r[redox.tests.create]
 
-上游 `Redox/relibc/tests/fcntl/create.c` 以模式 `0755` 创建 `create.out`，写入
+上游 [`Redox/relibc/tests/fcntl/create.c`][create-c] 以模式 `0755` 创建 `create.out`，写入
 `Hello World!\n`，然后关闭文件。原程序检查创建返回非负描述符、写入未返回 −1、关闭返回 0。
 下面是 L1 的翻译示意，假设已从被测 relibc 引入对应函数。
 
@@ -54,19 +58,21 @@ assert_eq!(written, 13); // 额外检查短写
 assert_eq!(close(fd), 0);
 ```
 
-当前 `user-programs/redox/ipc.rs` 通过 `SYS_OPENAT_INTO2` 创建文件，额外重开并核对内容和 EOF。
+当前 [`user-programs/redox/ipc.rs`][ipc] 通过 `SYS_OPENAT_INTO2` 创建文件，额外重开并核对内容和 EOF。
 这些断言加强了文件系统验证，但没有执行 relibc 的 `creat` 入口。要达到 L1，还要接入原始库调用并核对上游期望的空标准输出。
 
-## 示例二：描述符复制
+## 测例：描述符复制
+r[redox.tests.dup]
 
-上游 `Redox/relibc/tests/unistd/dup.c` 先用 `dup` 自动分配描述符，打印新旧编号之差，
+上游 [`Redox/relibc/tests/unistd/dup.c`][dup-c] 先用 `dup` 自动分配描述符，打印新旧编号之差，
 再用 `dup2` 重定向标准输出并通过 `printf` 写入文件。
 
 当前客户端显式指定目标 5 和空闲的描述符 1，检查共享偏移、关闭原描述符后继续读取以及重定向后的文件内容。
 它没有验证自动分配、替换已打开的标准输出或原始 `printf` 输出，因此归为 **L3**。
-升级时需要恢复这些操作，并比对 `Redox/relibc/tests/expected/unistd/dup.stdout`。
+升级时需要恢复这些操作，并比对 [`Redox/relibc/tests/expected/unistd/dup.stdout`][dup-expected]。
 
 ## 如何验收单个用例
+r[redox.tests.acceptance]
 
 在 `Redox` 目录逐项串行执行，每次选择尚不存在的输出目录，避免不同用例共用构建产物时发生混淆。
 
@@ -76,18 +82,19 @@ python3 redox-os/scripts/kmiri-case.py relibc/fcntl/create /tmp/redox-create-rev
 
 1. 对照上游源码和期望文件，列出每项判据在 Rust 程序或运行器中的检查位置。
 2. 核对 `result.json` 的用例、版本、参数和退出状态，检查 `console.log` 中两轮调用的参数、返回值、任务退出与资源回收。
-3. 区分运行通过和等价审计。当前运行器仅对 `write.stdout` 和 `pipe.stdout` 自动核对预期输出，其他用例应另行核实对应判据。
+3. 区分运行通过和等价审计。默认系统调用路径仅对 [`write.stdout`][expected] 和 [`pipe.stdout`][pipe-expected] 自动核对预期输出，其他用例应另行核实对应判据。
 4. 在[适配总表](redox.md)记录等级、通过状态、未覆盖行为和新增 UB。发现 UB 时保留原始诊断、原因分析、修复说明、最小复现和同路径复测结果。
 
 ## 接入原始 relibc 的设计
+r[redox.tests.libc]
 
-以下是待实施方案。首个里程碑是让 `relibc/unistd/write` 从原始 C ABI 入口写出 13 字节，
-并从同一入口观察关闭描述符后的错误。跑通后再让文件测试使用原始路径解析和描述符管理。
+[用户态测试与内核切换](redox-userspace-support.md#r-redox.user.write)以 `relibc/unistd/write` 为例，说明原始 C ABI 入口怎样写出 13 字节并报告关闭描述符后的错误。以下按实现依赖说明其余测试如何沿用这条路径。
 文中 relibc 源码路径均相对 `Redox/relibc/`。
 
 ### 先找出当前绕过的代码
+r[redox.tests.libc.paths]
 
-`user-programs/redox/console.rs` 通过 `#[path]` 引入 `src/platform/redox/calls.rs`，
+[`user-programs/redox/console.rs`][console] 通过 `#[path]` 引入 [`src/platform/redox/calls.rs`][calls]，
 向 `calls::write` 传入复制字节并发起系统调用的闭包。这段代码复用了描述符转换。
 目标调用链如下，箭头右侧的文件用于定位需要保留的实现。
 
@@ -103,10 +110,11 @@ Rust 翻译的 tests/unistd/write.c
 ```
 
 原始 `write` 根据指针和长度构造切片。`wrapper` 访问当前线程控制块并处理信号和重试。
-`src/error.rs` 的 `or_minus_one_errno` 在失败时设置 `src/platform/mod.rs` 的线程局部
+[`src/error.rs`][errno] 的 `or_minus_one_errno` 在失败时设置 [`src/platform/mod.rs`][platform] 的线程局部
 `ERRNO` 并返回 −1。若从测试中直接调用 `calls::write`，上述三个环节都没有得到完整验证。
 
-### 第一步：让解释器加载同一份 Rust 实现
+### 让解释器加载同一份 Rust 实现
+r[redox.tests.libc.build]
 
 1. 先在 `user-programs/redox/live` 使用的依赖图中做单入口编译探针。relibc 当前只产出
    `staticlib`，计划增加供 KMiri 使用的 Rust 库入口，提供可解释的 MIR。原生构建继续提供原来的 C 库。
@@ -114,16 +122,17 @@ Rust 翻译的 tests/unistd/write.c
 2. 当前运行器使用 `x86_64-unknown-linux-gnu`。在专用构建配置中显式选择 Redox 平台模块，
    启用 `redox-rt`、`redox_syscall` 等相应依赖，排除 Linux 系统调用后端。
    核对实际依赖版本、常量、类型布局与内核使用的 ABI。不要给整个依赖图伪造 `target_os`。
-3. 隔离 `src/lib.rs` 的全局分配器、panic 与 OOM 处理器、启动符号和 C 符号导出，避免与内核或宿主库冲突。
+3. 隔离 [`src/lib.rs`][lib] 的全局分配器、panic 与 OOM 处理器、启动符号和 C 符号导出，避免与内核或宿主库冲突。
    保留原始函数体、调用约定、指针转换和错误处理。若完整模块树暂时不能编译，可将所需原函数移入两种构建
    共同引用的源码模块，原路径重导出。禁止为 KMiri 复制一套简化的 libc 函数。
 4. 先用定向类型检查验证专用入口与原生 Redox 库，再在 KMiri 中调用原始 `write`。
    记录入口、Redox 后端和系统调用三个位置的命中证据。如果只能构建、选中了 Linux 后端或调用了旧闭包，
    仍停留在编译验证阶段。
 
-### 第二步：初始化线程和进程状态
+### 初始化线程和进程状态
+r[redox.tests.libc.runtime]
 
-在 `Redox/src/startup/memory/kmiri/user.rs` 已有的用户任务启动和退出边界接入运行时。
+在 [`Redox/src/startup/memory/kmiri/user.rs`][enter] 已有的用户任务启动和退出边界接入运行时。
 先验证 KMiri 用户执行流与 Rust 线程局部存储的对应关系，不能假设一个用户任务天然对应一个宿主线程。
 
 | 状态 | 接入方式 | 最小反例 |
@@ -136,9 +145,10 @@ Rust 翻译的 tests/unistd/write.c
 当前在线客户端取得的卷根描述符与进程文件表能力用途不同，不能相互替代。检查文件表刷新、读取和扩容所需的内核服务；
 若引导环境尚未提供，先补齐能力交付，不在测试中手填可用编号或伪造刷新结果。
 
-### 第三步：在系统调用边界桥接用户内存
+### 在系统调用边界桥接用户内存
+r[redox.tests.libc.memory]
 
-`user-programs/kmiri-user/src/lib.rs` 区分 Rust 局部内存和内核能访问的用户虚拟地址。
+[`user-programs/kmiri-user/src/lib.rs`][user] 区分 Rust 局部内存和内核能访问的用户虚拟地址。
 在 `redox_syscall` 仍持有带类型的切片或路径参数时接入传输层，复用 `kmiri_user::UPtr` 和
 `kmiri_user::syscall`。不要等指针全部转为整数后再猜测参数类型和缓冲区长度。
 
@@ -153,11 +163,12 @@ Rust 翻译的 tests/unistd/write.c
 重叠缓冲区、异步持有的指针、共享映射需要单独设计生命周期，不能套用随调用释放的复制方案。
 对无效用户地址的内核 EFAULT 测试继续使用原始系统调用入口，不能为了触发 EFAULT 在 Rust 中先构造无效切片。
 
-### 第四步：按依赖顺序迁移测试
+### 按依赖顺序迁移测试
+r[redox.tests.libc.order]
 
 | 顺序 | 上游入口与关键路径 | 通过条件 |
 | --- | --- | --- |
-| 1 | `unistd/write` 经原始 `write`、Redox `Sys` 和 `posix_write` | 每轮标准输出与 `tests/expected/unistd/write.stdout` 一致，返回 13。另测已关闭的正描述符，要求内核返回 EBADF，C 入口返回 −1 且 errno 为 EBADF。 |
+| 1 | `unistd/write` 经原始 `write`、Redox `Sys` 和 `posix_write` | 每轮标准输出与 [`tests/expected/unistd/write.stdout`][expected] 一致，返回 13。另测已关闭的正描述符，要求内核返回 EBADF，C 入口返回 −1 且 errno 为 EBADF。 |
 | 2 | `fcntl/create` 经 `creat → open → Sys::openat → libredox::openat → path::openat`，再经原始 `write` 和 `close` | 验证可变参数中的模式、umask、相对路径、自动编号和关闭后的表状态。上游标准输出为空，重开读回 13 字节。 |
 | 3 | `unistd/fsync`、`unistd/ftruncate` 经对应 libc 入口和在线 RedoxFS | 保留上游文件准备条件、描述符操作与路径操作的区别。检查同步、长度、只读拒绝、短读尾部和 EOF。 |
 | 4 | `unistd/dup` 经 `Pal::dup → fcntl(F_DUPFD)` 和 `redox_rt::sys::dup2 → fdcntl` | 自动选择空闲编号，替换已占用的标准输出，验证原始 printf 输出、文件内容和共享偏移。 |
@@ -166,10 +177,10 @@ Rust 翻译的 tests/unistd/write.c
 若可变参数、TLS、信号或 stdio 尚未支持，记录首个受阻调用与诊断。绕过该调用的结果按实际等级保留，
 不能直接升级为 L1。未触发信号的普通写入也不能证明中断重试路径已经通过。
 
-### 第五步：让运行结果可以复核
+### 让运行结果可以复核
+r[redox.tests.libc.audit]
 
-在 `Redox/redox-os/scripts/kmiri-case.py` 中保留现有场景作为对照，计划为同一测试 ID 增加原始
-relibc 路径选择。两条路径使用相同的输入、随机种子和检查选项，串行运行到不同目录。
+在 [`Redox/redox-os/scripts/kmiri-case.py`][runner] 中保留现有场景作为对照，通过 `--libc original` 为同一测试 ID 选择原始 relibc 路径。两条路径使用相同的输入、随机种子和检查选项，串行运行到不同目录。
 对照用于定位差异，最终以原始测试判据为准。
 
 - 扩展 `result.json`，分别记录执行状态、请求路径、实际命中的入口、审计等级、未覆盖项和输出比较结果。
@@ -178,3 +189,18 @@ relibc 路径选择。两条路径使用相同的输入、随机种子和检查�
   负描述符可能在平台转换层提前失败，需与已关闭的正描述符分开检查。
 - 为运行器增加反例。缺少原始入口证据、输出不符或回退到系统调用版时，即使出现
   `Redox program exit OK`，也不得记为 L1。完成审计后再更新[路线图](redox-roadmap.md)和总表。
+
+[calls]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/platform/redox/calls.rs
+[console]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/console.rs
+[create-c]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/fcntl/create.c
+[dup-c]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/unistd/dup.c
+[dup-expected]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/expected/unistd/dup.stdout
+[enter]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/user.rs#L71-L141
+[errno]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/error.rs
+[expected]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/expected/unistd/write.stdout
+[ipc]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/ipc.rs
+[lib]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/lib.rs
+[pipe-expected]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/expected/unistd/pipe.stdout
+[platform]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/platform/mod.rs
+[runner]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/scripts/kmiri-case.py
+[user]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/kmiri-user/src/lib.rs
