@@ -90,7 +90,7 @@ python3 redox-os/scripts/kmiri-case.py relibc/fcntl/create /tmp/redox-create-rev
 ## 接入原始 relibc 的设计
 r[redox.tests.libc]
 
-[用户态测试与内核切换](redox-userspace-support.md#r-redox.user.write)以 `relibc/unistd/write` 为例，说明原始 C ABI 入口怎样写出 13 字节并报告关闭描述符后的错误。以下按实现依赖说明其余测试如何沿用这条路径。
+[用户态测试与内核切换](redox-userspace-support.md#r-redox.user.write)以 `relibc/unistd/write` 为例，说明原始 C ABI 入口怎样写出 13 字节并报告关闭描述符后的错误。[阶段 3 的构建和参数传递](redox-userspace-support.md#r-redox.user.libc.integration)说明哪些代码在临时构建中替换。以下按实现依赖说明其余测试如何沿用这条路径。
 文中 relibc 源码路径均相对 `Redox/relibc/`。
 
 ### 先找出当前绕过的代码
@@ -172,6 +172,7 @@ r[redox.tests.libc.order]
 | 2 | `fcntl/create` 经 `creat → open → Sys::openat → libredox::openat → path::openat`，再经原始 `write` 和 `close` | 验证可变参数中的模式、umask、相对路径、自动编号和关闭后的表状态。上游标准输出为空，重开读回 13 字节。 |
 | 3 | `unistd/fsync`、`unistd/ftruncate` 经对应 libc 入口和在线 RedoxFS | 保留上游文件准备条件、描述符操作与路径操作的区别。检查同步、长度、只读拒绝、短读尾部和 EOF。 |
 | 4 | `unistd/dup` 经 `Pal::dup → fcntl(F_DUPFD)` 和 `redox_rt::sys::dup2 → fdcntl` | 自动选择空闲编号，替换已占用的标准输出，验证原始 printf 输出、文件内容和共享偏移。 |
+| 5 | [`unistd/pipe` 调用 relibc 的单线程 fork](redox-userspace-support.md#r-redox.user.fork.example) | 区分执行流与 PID，核对父子返回、页隔离、12 字节消息、EOF 和两次退出。拒绝旧的独立子程序入口。 |
 
 `creat` 内部实际调用可变参数函数 `open`。先单独验证解释器能传递并读取 `mode_t`。
 若可变参数、TLS、信号或 stdio 尚未支持，记录首个受阻调用与诊断。绕过该调用的结果按实际等级保留，
