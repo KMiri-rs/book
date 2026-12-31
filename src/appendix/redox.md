@@ -42,7 +42,9 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 
 ## 新增子模块的测例与 UB 分布
 
-三个子模块的已运行场景共发现 **0 处新增 UB**。本轮[三处运行时 UB](#适配期间的未定义行为)均在 Redox 内核及其测试夹具中首次暴露。
+三个子模块的已运行场景共发现 **0 处新增运行时 UB**。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#redox-ub-04)**。
+它在测试启动前就阻止了编译，因此只计入适配阶段统计，不归到某个系统测试名下。
+
 ### 经过 Redox 内核的系统测试
 
 `redox-os/config/auto-test.toml` 列出三个套件。按下表口径，**2,536 项运行时候选中，已有 10 个 Rust 等价场景在 KMiri 下跑通，原始程序跑通 0 项**。
@@ -157,27 +159,26 @@ Rust 测例按仓库跟踪的源码中独立的 `#[test]` 和 `#[pollster::test]
 
 ## 适配期间的未定义行为
 
-从 Redox 分支起点 `f01a561d` 起，运行时统计覆盖 **3 处独立 UB、3 份原始诊断**。
-按首次触发的路径和独立根因计数。三处都在制定多仓库路线图前暴露，其中一处来自测试夹具，
-两处来自单核启动。后续双核、用户程序和设备测试再次经过这些路径时不重复计数。
+从 Redox 分支起点 `f01a561d` 起，共记录 **4 处独立 UB**。其中 3 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
+按首次暴露的独立根因计数，同一宏的多次展开和同一问题的重复运行都只计一次。
 
-| 首次暴露阶段 | UB 数量 | 案例与 Redox 修复提交 |
+| 首次暴露阶段 | UB 数量 | 案例与修复位置 |
 | --- | ---: | --- |
 | 前期单元测试 | 1 | [01 工作窃取夹具](#redox-ub-01) · `bf4a35ed` |
 | 前期单核启动 | 2 | [02 SRAT 初始化](#redox-ub-02) · `658c581b`， [03 任务入口](#redox-ub-03) · `f80b5c0e` |
-| 路线图 0、1、2A、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#阶段验收范围) |
-| **合计** | **3** | **均已修复** |
+| 路线图 0、1、2A（系统调用对照）、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#阶段验收范围) |
+| 2A 扩展：编译 relibc 原始实现 | 1 | [04 pthread 布局检查](#redox-ub-04) · `relibc/src/header/bits_pthread/mod.rs` |
+| **合计** | **4** | 运行时 3 处，编译期 1 处 |
 
-统计只覆盖实际运行中有 KMiri 诊断的路径。分支起点已包含的 RMM 非对齐访问修复
+分支起点已包含的 RMM 非对齐访问修复
 `89b24c4a` 不计入本轮。初始帧引用计数断言（`2ca9165b`）、浮点状态缓冲区泄漏
 （`24535021`）以及服务断开的断言失败均单独记录。阶段计数为 0 表示没有新报告。
 
-**如何核对诊断。** 各例摘录首条错误和报错位置，展开可见修复提交中从
-`error: Undefined Behavior` 开始的完整原始输出。行号、地址与标签对应当时的源码和运行。
+**如何核对诊断。** 各例均可展开查看完整输出。01–03 保留 KMiri 的运行时诊断，04 保留 rustc 的六条 `E0080`。行号、地址与标签对应当时的源码和运行。
 前两例按当次 Miri 的实验性 Tree Borrows 模型解释。可在聚合仓库执行
 `git -C Redox show <提交号>` 对照修复前后的代码。
 
-**如何复现。** 以下 PoC 均故意触发 UB，只在 Miri 中运行。将单段代码保存为
+**如何复现。** 01–03 的 PoC 只在 Miri 中运行。04 只需编译，命令见该节。将单段代码保存为
 `/tmp/poc.rs`，在已有 release 解释器和对应 Miri sysroot 的聚合仓库中执行以下命令。
 
 ```sh
@@ -188,7 +189,7 @@ target/release/miri --sysroot "${XDG_CACHE_HOME:-$HOME/.cache}/miri/$toolchain" 
     --edition=2024 -Zmiri-seed=0 -Zmiri-tree-borrows -Zmiri-permissive-provenance /tmp/poc.rs
 ```
 
-三个最小 PoC 均在 `nightly-2026-11-16` 对应的解释器上触发了同类错误，按各例说明修正后均正常退出。
+前三个最小 PoC 均在 `nightly-2026-11-16` 对应的解释器上触发了同类错误，按各例说明修正后均正常退出。
 复现时比较触发操作和失效机制，分配编号和地址可以不同。
 
 <a id="redox-ub-01"></a>
@@ -327,6 +328,66 @@ fn main() {
     entry();
 }
 ```
+
+<a id="redox-ub-04"></a>
+
+### 04 relibc 的 pthread 布局检查读取未初始化字节
+
+**原始诊断输出**
+
+接入原始 relibc 时，rustc 在常量求值阶段拒绝编译 `pthread_assert_equal_size!` 的六次展开。此时内核和用户测试都还没有开始运行。
+
+```text
+error[E0080]: constructing invalid value of type [u8; 24]: at [4], encountered uninitialized memory, but expected an integer
+  --> relibc/src/header/bits_pthread/mod.rs:75:51
+```
+
+<details><summary>展开六条完整原始诊断</summary>
+
+```text
+{{#include redox-ub/04.txt}}
+```
+
+</details>
+
+**问题分析**
+
+宏要验证导出的 pthread 类型与内部 Rust 类型大小和对齐一致。旧实现先用 `__relibc_internal_align: 0` 初始化联合体，再读取覆盖整个存储区的 `__relibc_internal_size` 字节数组，传给 `transmute`。
+以 `pthread_barrier_t` 为例，赋值只初始化了开头 4 字节，读取 `[u8; 24]` 时，第一个无效字节位于下标 4。构造数组要求每个 `u8` 都已初始化，即使随后丢弃转换结果也会触发 UB。
+
+`pthread_barrier_t`、`pthread_mutexattr_t`、`pthread_condattr_t`、`pthread_attr_t`、`pthread_mutex_t` 和 `pthread_cond_t` 共用这个宏，因此六条错误只计一处。
+
+**问题解决**
+
+`relibc/src/header/bits_pthread/mod.rs` 中的宏改用常量断言，分别比较两种类型的 `size_of` 和 `align_of`。启用 `check_against_libc_crate` 时，对 libc 类型也做相同检查。这样保留了编译期布局检查，整个过程无需构造联合体值或读取其存储。
+
+**最小 PoC**
+
+```rust,ignore
+#[repr(C)]
+union Attr { align: i32, bytes: [u8; 8] }
+const _: [u8; 8] = unsafe { Attr { align: 0 }.bytes };
+fn main() {}
+```
+
+保存为 `poc.rs`，运行 `rustc +nightly-2026-11-16 --emit=metadata poc.rs` 即可在下标 4 处复现 `E0080`。将常量行改为以下布局检查即可通过编译。
+
+```rust,ignore
+const _: () = {
+    assert!(core::mem::size_of::<Attr>() == 8);
+    assert!(core::mem::align_of::<Attr>() == 4);
+};
+```
+
+**复测**
+
+修复后，在 `Redox/relibc` 下执行以下目标库类型检查通过。该命令使用默认特性，包含 Redox 目标下的 `check_against_libc_crate` 对照检查。
+
+```sh
+cargo +nightly-2026-07-21 check --offline --locked --lib --target x86_64-unknown-redox -Zbuild-std=core,alloc
+```
+
+原先被阻塞的 [KMiri 原始库路径](#redox-original-libc) 也已完成编译，`unistd/write` 和 `fcntl/create` 分别运行两轮并正常退出。
 
 ## 上游同步后的回归
 
