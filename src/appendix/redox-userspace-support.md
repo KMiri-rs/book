@@ -101,6 +101,74 @@ r[redox.user.switch.smp]
 
 KMiri 可能把多个 IPI 合并成一次通知。因此 CPU 1 每次进入中断处理函数都会检查 TLB 刷新请求和任务唤醒队列，不能靠中断次数判断完成了多少项工作。这个测试验证的是内核工作任务的远程唤醒和刷新确认。`scheme/ipc` 验证两个用户任务之间的请求和应答。两者都没有验证一个正在运行的 Rust 用户函数从 CPU 0 迁移到 CPU 1 后继续执行。
 
+## 要让 KMiri 解释一个新测例，需要改哪些代码
+r[redox.user.port]
+
+先判断想检查哪一段代码。如果只关心内核收到参数后怎样处理，通常改脚本就够了。如果要检查用户函数怎样构造参数、怎样处理短写或错误，就要让 KMiri 执行这段 Rust 代码。这里的“原生解释”指直接解释编入测试程序的 Rust MIR。上游 C 测试仍需要 Rust 入口来表达相同的操作和断言。
+
+| 改动位置 | 重放系统调用（`user`） | 解释 Rust 用户程序（`program`） |
+| --- | --- | --- |
+| 测例输入 | 在 [`kmiri-user.toml`][script] 写入内存操作、调用号、参数和预期结果 | 在 [`console.rs`][console] 的 `main` 选择场景，执行 Rust 函数 |
+| 用户缓冲区 | 用 `write` 预置字节，用 `check` 核对内存 | 用 [`UPtr`][user] 在用户映射中读写，或复用 relibc 的传输代码 |
+| 系统调用 | `nr` 和 `args` 直接描述内核收到的请求 | 用 `kmiri_user::syscall` 发起请求，或调用原始 relibc 入口 |
+| 结果判定 | 每一步的 `expect` 检查固定返回值，启动脚本检查输出 | Rust 代码按实际返回值分支并断言。运行器还可核对标准输出、调用路径和退出次数 |
+| 新增测例时的内核改动 | 已支持的调用沿用原分派器 | 同样复用原分派器。只有需要新的入口事件或任务初始化方式时，才需要检查内核适配层 |
+
+### 第一次接入 Rust 用户程序时增加了什么
+r[redox.user.port.infrastructure]
+
+两个模式都由 [`kmiri.sh`][run] 创建引导页并启动内核。脚本模式把 TOML 步骤追加到机器配置。程序模式要让解释器找到可执行的 Rust 函数，还要让该函数在请求内核服务时能够暂停。Redox 端口已经完成以下工作，普通测例可以直接复用。
+
+1. **把用户函数编入本次构建。** 启动脚本设置 `KMIRI_PROGRAM` 和 `REDOX_KMIRI_CASE`，在临时 Cargo 清单里加入 [`redox-console`][program-manifest] 和 `kmiri-user`。前者是以 `console.rs` 为入口的 `#![no_std]` 库。[内核构建脚本][program-build]检测到 `KMIRI_PROGRAM` 后启用 `cfg(kmiri_program)`。独立内核的常规清单无需依赖聚合仓库中的测试程序。
+2. **登记用户入口。** [`user::register`][enter] 调用 `kmiri_user::start(redox_console::main)`。需要配对任务时，它还用 `executable` 把客户端函数登记到另一个入口地址。调度器选中任务后，仍从同一个 [`enter` 循环](#r-redox.user.entry)出发。
+3. **把用户操作交给解释器。** [`kmiri-user` 的公共接口][user]把系统调用参数补齐到六个字。[KMiri 后端][program-backend]通过 `kern_miri_u_call` 暂停用户函数，通过 `kern_miri_u_load` 和 `kern_miri_u_store` 访问用户映射。内核处理完调用后，用户函数从原调用点取得返回值。测试代码无需自行保存寄存器或切换页表。
+
+### 把同一次 write 从脚本改成 Rust
+r[redox.user.port.example]
+
+以下对照保持 fd、地址和内容相同。假设前一步已在当前任务打开 fd 3。脚本中的两步先准备内存，再请求写入。完整的打开和关闭步骤见[控制台重放测例](#r-redox.user.script.console)。
+
+```toml
+[[user.step]]
+write = "0x1200"
+data = "Redox console OK\n"
+[[user.step]]
+nr = 0x21000004 # write
+args = ["3", "0x1200", "17"]
+expect = "17"
+```
+
+在 Rust 中可以把这两步写成下面的函数。这个示例只演示转换，仓库中[实际的 Rust 测例](#r-redox.user.write)使用 fd 1 和 13 字节消息。
+
+```rust,ignore
+use kmiri_user::{UPtr, syscall};
+use syscall::SYS_WRITE;
+
+fn send_console(fd: usize) {
+    let bytes = b"Redox console OK\n";
+    let buf = UPtr::<u8>::new(0x1200);
+    for (i, &byte) in bytes.iter().enumerate() {
+        buf.at(i).store(byte);
+    }
+    let written = syscall(SYS_WRITE, &[fd, 0x1200, bytes.len()]);
+    assert_eq!(written, bytes.len() as isize);
+}
+```
+
+调用 `send_console(3)` 时，循环对应 TOML 的 `write`，`syscall` 对应 `nr` 和 `args`，断言对应 `expect`。如果前一步返回了实际分配的 fd，就可以检查返回值后把它传给函数。若要测试短写，也可以根据 `written` 调整下一次的起始地址和长度。这些计算和分支都会被解释。
+
+这里不能把 `bytes.as_ptr() as usize` 直接填入 `SYS_WRITE`。字节串在解释器管理的 Rust 存储中，内核按当前任务的页表解释地址。示例用 `UPtr` 把字节写到已映射的 `0x1200`。反方向可参考 [`transport::read`][transport-read]，先限制本次请求长度，检查内核返回的字节数，再用 `load` 只取回实际读到的部分。
+
+### 新增 Rust 场景和接入原始 relibc 的区别
+r[redox.user.port.library]
+
+对于能复用现有引导页和描述符准备逻辑的单任务场景，按以下顺序接入。
+
+1. 在 [`kmiri.sh`][run] 的 `program` 允许列表加入测试 ID，在 [`console.rs`][console] 的 `main` 为同一 ID 添加匹配分支。这里用 `option_env!` 在编译时读取 ID。让场景函数完成断言后返回，公共入口会发出 `0xffff` 结束任务。新增客户端时还要同步检查客户端数量和退出次数。
+2. 先用 `./kmiri.sh program <测试 ID>` 跑通直接调用。需要纳入[单项运行器][runner]时，再登记上游文件、输入和预期结果。运行器的 `--libc syscall` 仍然执行 Rust 程序，和 `./kmiri.sh user` 的 TOML 重放是两条不同路径。
+3. 如果还要验证原始 relibc，在 [`original.rs`][original] 用 `with_runtime` 建立库运行环境，调用真实的 Rust 库函数。在场景分支用 `feature = "original"` 选择该实现，并在运行器登记需要观察到的库入口。以 `write` 为例，直接调用检查负错误码，原始库版本还检查关闭 fd 后返回 `-1` 且 `errno == EBADF`。
+4. 核对 [`prepare.py`][setup] 和 [`transport.rs`][transport] 是否已支持所需的系统调用。前者在临时构建副本中接入 KMiri 后端，后者负责在 Rust 缓冲区与用户映射之间搬运数据。已有封装可以复用。新增指针参数时，要逐一处理输入长度、输出范围和错误返回，保留库本身的参数构造逻辑。正是保留了这一步，[文件截断测例](#r-redox.user.truncate)才在进入内核前发现了未对齐引用。
+
 ## 把操作简化为系统调用并重放
 r[redox.user.script]
 
@@ -430,3 +498,7 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 [table-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/rmm/src/arch/x86_64.rs#L60-L91
 [task-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/schedule.rs#L118-L142
 [ipc-fixture]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/fixture.rs#L41-L129
+[program-manifest]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/Cargo.toml
+[program-backend]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/kmiri-user/src/kmiri.rs#L1-L114
+[program-build]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/build.rs#L82-L87
+[transport-read]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/kmiri/transport.rs#L29-L37
