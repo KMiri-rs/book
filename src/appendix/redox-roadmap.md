@@ -12,7 +12,7 @@ r[redox.roadmap.scope]
 | 前期单核启动 | SRAT 初始化、首次内核任务切换 | x86-64 BSP 启动路径 | [2](redox.md#r-redox.ub.srat) |
 | 0 来源和 ABI | 六份源码按提交导出，三个配方引用本地源码，62 项 ABI 对照一致 | 未构建全发行版镜像 | 0 |
 | 1 用户任务 | 引导能力、跨页部分复制、只读保护、未映射页、两轮退出和回收 | 仅运行脚本和注册的 Rust 程序 | 0 |
-| 2A relibc | write、gettimeofday、mmap、pipe、fsync、ftruncate、create、dup 八个 Rust 等价场景，文件服务也复用 read 和 write 转换 | 原始 C 程序执行数为 0，管道子任务由测试入口创建，没有实现完整 fork | 0 |
+| 2A relibc | write、gettimeofday、mmap、pipe、fsync、ftruncate、create、dup 八个 Rust 等价场景，文件服务也复用 read 和 write 转换 | 原始 C 程序执行数为 0，库路径已覆盖管道测试所需的单线程 fork | 0 |
 | 2A 扩展：编译原始 relibc | pthread 布局检查修复后，write 和 create 各通过两轮 | 编译期常量求值，六条诊断来自同一宏 | [1](redox.md#r-redox.ub.pthread) |
 | 2A 扩展：运行原始 relibc | gettimeofday、ftruncate 和 fsync 各通过两轮 L1 检查 | ftruncate 暴露共享 syscall 元数据对齐问题，修复见 Redox `54bcd759` | [1](redox.md#r-redox.ub.fs-meta) |
 | 2B RedoxFS | 八项独立测试，含六项内存盘用例，另有资源和请求分派验证 | 没有宿主 FUSE 挂载 | 0 |
@@ -83,7 +83,7 @@ r[redox.roadmap.libc]
 | --- | --- | --- |
 | 1 | `unistd/write`、`time/gettimeofday` | 核对标准输出绑定和时间接口，记录是否实际进入 `src/platform/redox/` |
 | 2 | `sys_mman/mmap` | 核对固定地址映射、中间一页解除映射后其余页仍可读写；权限负例另计 |
-| 3 | `unistd/pipe` | 原用例调用 fork。待父子任务、描述符继承和等待可用后，核对消息、关闭顺序和 EOF |
+| 3 | `unistd/pipe` | 已验证 fork 的两条返回路径、描述符继承、消息、关闭顺序和 EOF。上游未调用 wait |
 
 **验收**　分别统计 Rust 等价场景、实际执行的 relibc Rust 实现、原始 C 程序。KMiri 不执行用户态机器码。仅复现调用序列时只记为等价场景；若原始程序需要原生 Redox 环境，将其列为独立对照，保留原始输出和判据。宿主 Linux 后端结果单列。
 
@@ -132,7 +132,7 @@ r[redox.roadmap.userspace]
 | 4．Rust 标准库与用户运行时 | 为目标标准库提供正确的 Redox 后端，接入启动、分配、线程局部存储、工作目录和描述符初始化。 | 先用一个调用 `std::fs::write` 和 `std::fs::read` 的小程序验证读写，再检查缺失文件的错误。跟踪请求进入 Redox 内核及文件服务，排除宿主文件系统代为完成操作。 |
 | 5．原始 Rust 测试零修改 | 运行器能从固定的上游版本选取并构建原测试入口，按需准备参数、依赖和环境，采集程序输出和退出状态。 | 对照上游版本核对测试源码与辅助模块，确认构建输入未被替换。记录实际入口、执行的断言、输出与退出状态。逐项报告通过、失败和跳过的测试，不能从一个样例推断整个套件可运行。 |
 
-**阶段 3 的当前结果。** [现有 10 个测试入口](redox-userspace-support.md#r-redox.user.library.coverage)均已接入对应库接口。原始 relibc 覆盖 9 项，其中 8 项满足 L1，管道测试仍用引导任务代替 `fork`。ACID 原测试使用裸系统调用，保留相同接口。新增单调时钟和非法地址检查都要求参数与同一执行流的返回值匹配。映射测试还核对两次解除映射，管道测试区分子任务向 fd 4 的写入与父任务的标准输出。
+**阶段 3 的当前结果。** [现有 10 个测试入口](redox-userspace-support.md#r-redox.user.library.coverage)均已接入对应库接口。原始 relibc 覆盖的 9 项均满足 L1，含[单线程管道测试](redox-userspace-support.md#r-redox.user.fork)。ACID 原测试使用裸系统调用，保留相同接口。新增单调时钟和非法地址检查都要求参数与同一执行流的返回值匹配。映射测试还核对两次解除映射，管道测试区分子任务向 fd 4 的写入与父任务的标准输出。
 
 建议先用一个文件读写场景贯通第四阶段，再选择依赖相同的上游 Rust 测试验证第五阶段。若仍需把测试里的标准库调用改成 `UPtr` 或直接系统调用，应记录被替换的代码及实际覆盖路径。
 
@@ -217,7 +217,7 @@ r[redox.roadmap.libc.scenarios]
 | `relibc/time/gettimeofday` | CLOCK_REALTIME 成功，纳秒字段在范围内，按平台实现换算的微秒小于一百万 |
 | `relibc/sys_mman/mmap` | 在 0x200000000 起依次固定映射 1 页和 4 页，写入确定性字节，解除第二段的第二页后向该页复制返回 EFAULT，两侧内容保留且可改写，解除五页后首地址也返回 EFAULT |
 
-mmap 原程序打印的第二段长度为 3 页，实际请求 4 页。这里按实际参数验证，未复现 rand 和忽略结果的 madvise。管道用例的继承和等待在[管道测试](#r-redox.roadmap.libc.pipe)中另行验证。
+mmap 原程序打印的第二段长度为 3 页，实际请求 4 页。这里按实际参数验证，未复现 rand 和忽略结果的 madvise。管道用例的继承和关闭在[管道测试](#r-redox.roadmap.libc.pipe)中另行验证。
 
 ### 从 auto-test 选择单项（首批已通过）
 r[redox.roadmap.runner.selection]
@@ -320,7 +320,7 @@ r[redox.roadmap.libc.pipe]
 
 在 Redox 目录运行 `python3 redox-os/scripts/kmiri-case.py relibc/unistd/pipe 新结果目录`。父任务从 Pipe 根打开读端，复制 write 端。测试入口调用内核 FdTbl::try_clone 为子任务建立独立文件表，两端共享原文件描述。父任务关闭写端并请求读 19 字节，子任务关闭读端、写入 12 字节并关闭写端。父任务读到 Hello World!，其余八字节保持为零，再读得到 EOF。两次输出都与 tests/expected/unistd/pipe.stdout 相符，两轮退出后均为 277 帧。
 
-子任务使用新映射和指定的 Rust 入口，写入调用复用 relibc 参数检查。没有执行 C 程序或完整的 fork，BSP 观察两个任务退出。原始 pipe.c 也没有调用 wait。
+系统调用对照版的子任务使用新映射和指定的 Rust 入口，写入调用复用 relibc 参数检查。没有执行 C 程序或完整的 fork，BSP 观察两个任务退出。原始 pipe.c 也没有调用 wait。加上 `--libc original` 后，父任务调用 relibc 的 `fork`，子任务从同一调用点恢复。两轮分别返回子任务号 3 和 5，回收后均为 277 帧。
 
 ### 双核启动、远端唤醒与 TLB 应答（已通过）
 r[redox.roadmap.machine.smp]
@@ -401,7 +401,7 @@ r[redox.roadmap.libc.dup]
 [calls]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/redox/calls.rs
 [config]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/config/auto-test.toml
 [dir]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/dir.rs
-[enter]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/user.rs#L71-L141
+[enter]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/src/startup/memory/kmiri/user.rs#L71-L148
 [expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/write.stdout
 [files]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/scheme.rs
 [kernel-upstream]: https://github.com/redox-os/kernel/commit/6875d39e34c18c9be0730c878116767d1e573ba7
@@ -414,8 +414,8 @@ r[redox.roadmap.libc.dup]
 [posix]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L59-L70
 [resource]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/resource.rs
 [rmm]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/rmm/src/kmiri.rs
-[run]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/kmiri.sh
-[runner]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/scripts/kmiri-case.py
+[run]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/kmiri.sh
+[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
 [schedule]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/schedule.rs
 [scheme]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/scheme/user.rs
 [sortix-time]: https://gitlab.com/sortix/os-test/-/blob/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134/basic/time/clock_gettime.c

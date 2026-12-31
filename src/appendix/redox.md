@@ -61,7 +61,7 @@ r[redox.coverage.system]
 | Sortix os-test | 6,088 | 3,917 | 2,171 | 0 | 1 | 0.016% | 0.046% | 0 |
 | **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **1** |
 
-按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，10 个 ID 中有 9 个调用原始 relibc。relibc 套件中 7 个达到 L1，`pipe` 因未执行原始 `fork` 记为 L3。Sortix 的单调时钟测试达到 L1。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
+按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，10 个 ID 中有 9 个调用原始 relibc。relibc 套件的 8 项和 Sortix 的单调时钟测试达到 L1。[管道测试](redox-userspace-support.md#r-redox.user.fork)覆盖单线程父子分支和写时复制。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
 
 “运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价场景覆盖面，不能用作原始套件通过率。
 UB 只统计实际跑通这些场景时首次暴露的独立根因。
@@ -455,7 +455,7 @@ r[redox.audit]
 [metadata]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/syscall/src/data.rs#L180-L226
 [pthread]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/header/bits_pthread/mod.rs
 [recipe]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/recipes/tests/os-test-bins/recipe.toml
-[runner]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/scripts/kmiri-case.py
-[setup]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/prepare.py
+[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
+[setup]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/prepare.py
 [sortix]: https://gitlab.com/sortix/os-test/-/tree/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134
 [std-fs]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L861-L870
