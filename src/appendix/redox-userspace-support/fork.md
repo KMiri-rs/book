@@ -98,6 +98,28 @@ r[redox.user.fork.future]
 
 以下是后续设计与验收目标。当前 `pipe` 只验证了上面的单线程路径。
 
+### 实现顺序与验收条件
+r[redox.user.fork.order]
+
+按下表从上到下实施。每一步先运行最小用例，再复测已有的管道路径。记录实际调用入口、断言和退出结果，验收通过后再开始下一步。当前带闭包的管道测试是回归基线。
+
+| 顺序与状态 | 目标 | 进入下一步前需要的证据 |
+| --- | --- | --- |
+| 1，当前阻碍 | [单线程栈与私有分配复制](#r-redox.user.fork.stack) | 嵌套函数直接调用 `fork()`，父子都能返回外层。子进程改写栈和堆并通知父进程后，父进程仍读到原值。去掉管道测试的显式子闭包后，消息、EOF、页隔离和退出检查仍通过。 |
+| 2，待开始 | [多线程 fork](#r-redox.user.fork.threads) | 工作线程和主线程分别发起 fork，子进程只恢复调用者。再按 [`thread_fork.c` 的测试条件](acid.md#r-redox.user.acid.fork)执行 Rust 等价入口，核对 4 个线程各 3 次创建、等待和最终汇合。 |
+| 3，待开始 | [`pthread_atfork` 回调](#r-redox.user.fork.hooks) | 两组回调的顺序及次数正确，跨线程注册有效。创建失败时检查父端清理、错误码和子回调缺席。 |
+
+### 阻碍记录
+r[redox.user.fork.blockers]
+
+**第 1 步，尚未解决。** 以下结论来自源码核对，尚未运行去掉闭包的测试。
+
+- **普通调用无法进入当前引导服务。** [临时构建的 `fork_impl`][fork-build] 从 `KMIRI_FORK` 取出一次性闭包，未登记时返回 `ENOSYS`。直接删掉测试闭包会在发出 `0xfffd` 前中止。第一项定向验证应区分库内提前返回与内核已经收到请求。
+- **子任务缺少可恢复的调用栈。** [当前子任务入口][fork-start]用新栈执行闭包。[rustc 的 `Frame`][rustc-frame]包含私有的返回位置、返回目标和仅在解释器内部可访问的局部变量。[`with_extra`][rustc-extra]消耗原帧，无法同时保留父子两份可继续执行的帧。需要先验证能否通过受支持的接口保存并恢复这些状态。
+- **复制用户映射仍未覆盖解释器私有分配。** [KMiri 的内存访问检查][fork-memory]按执行流识别私有堆和线程局部存储。若子任务沿用父任务的分配标识，可能触发跨执行流访问检查。用下节的栈指针和堆缓冲区分别验证，保留现有隔离检查。
+
+后续遇到阻碍时，在对应步骤下补充源码版本、复现命令、预期行为、首次出现差异的位置和原始诊断。解决后追加修复提交及同条件复测结果。未执行的设计风险与实际失败分开记录。
+
 ### 完整复制调用栈和私有分配
 r[redox.user.fork.stack]
 
@@ -152,7 +174,7 @@ r[redox.user.fork.hooks]
 | KMiri | 解释函数指针调用，保持注册表、链表节点和指针在子进程中有效，恢复调用线程的栈与 TLS。 |
 | Redox | 创建并调度子任务，建立父子独立的私有映射和可继承的文件描述符。内核无需识别回调名称或数量。 |
 
-可以先在单线程路径验证回调顺序，再增加跨线程注册。当前 [`pthread_atfork`][fork-hooks] 将三类回调追加到线程局部链表，[`fork`][fork-libc] 正向遍历准备回调。新建子执行流也不会自动继承父线程的注册表。仅看见 `fork::child` 不能证明任何用户回调已执行。
+多线程 fork 通过后，再用单线程用例检查回调顺序，随后验证跨线程注册。当前 [`pthread_atfork`][fork-hooks] 将三类回调追加到线程局部链表，[`fork`][fork-libc] 正向遍历准备回调。新建子执行流也不会自动继承父线程的注册表。仅看见 `fork::child` 不能证明任何用户回调已执行。
 
 按 [pthread_atfork 的顺序约定](https://man7.org/linux/man-pages/man3/pthread_atfork.3.html)，将注册表归属进程，在调用时取得稳定快照，释放注册表锁后执行回调。先注册 A，再注册 B，用预先打开的管道写入短标记，分别核对以下顺序。
 
@@ -178,3 +200,6 @@ r[redox.user.fork.hooks]
 [fork-start]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L564-L594
 [pipe-library]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6c5ce2c3cd9573019af15016c75a10eeabe6f3/user-programs/redox/original.rs#L279-L325
 [pipe-source]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/tests/unistd/pipe.c
+[rustc-frame]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/stack.rs#L61-L118
+[rustc-extra]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/stack.rs#L262-L277
+[fork-memory]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L261-L301
