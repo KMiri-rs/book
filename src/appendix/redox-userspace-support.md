@@ -36,6 +36,71 @@ loop {
 
 这里的用户态和内核态描述同一个 KMiri 实例中的执行上下文。Redox 负责调度、页表和权限，KMiri 负责保存和恢复解释器状态。当前入口不装载任意 ELF，也不直接执行上游 C 二进制。工具链准备见[Redox 适配总表](redox.md)。下文命令均在 `Redox` 目录执行。
 
+## 从用户态进入内核时，哪些状态跟着切换
+r[redox.user.switch]
+
+跟踪一次系统调用时，可以依次问三个问题。**谁在执行代码？调度器选中了哪个任务？当前 CPU 用哪张页表翻译地址？** 这三个答案可以分别变化。以解释 Rust 用户程序为例，假设任务 A 正在 CPU 0 上运行。
+
+| 发生的事情 | CPU 0 上的执行流 | Redox 当前任务 | 当前用户页表 |
+| --- | --- | --- | --- |
+| A 在用户态准备参数 | A 的 Rust 用户函数 | A | A 的页表 |
+| A 发起系统调用 | A 的内核调用栈 | A | 仍用 A 的页表 |
+| A 阻塞，调度器选中独立地址空间中的 B | 恢复 B 的内核调用栈 | B | 安装 B 的页表 |
+| B 返回用户态 | B 的 Rust 用户函数 | B | 仍用 B 的页表 |
+| A 被唤醒并再次获调度 | 先接着处理 A 的系统调用，再恢复 A 的用户函数 | A | 恢复 A 的页表 |
+
+如果调用可以立即完成，第二行之后就能回到 A 的用户函数。若两个任务共享地址空间，调度器仍要换任务，但可以沿用当前页表。下面分别看这两种切换由谁完成。
+
+### 一次控制台写入如何暂停和恢复用户函数
+r[redox.user.switch.flow]
+
+运行 `REDOX_LIBC_MODE=original ./kmiri.sh program relibc/unistd/write`，跟踪原始 relibc 路径中[写入 13 字节的调用](#r-redox.user.write.dispatch)。这里有两处需要记住的返回位置。一处在内核的 `enter` 循环中，另一处在用户程序调用 `syscall` 的地方。
+
+1. **内核让出 CPU。** [Redox 入口][enter]用任务的 `debug_id` 标识上下文，从 `InterruptStack` 取出 PC 和 SP。KMiri [按当前 CPU 记录][flow-switch]等待返回的内核解释器线程、用户执行流以及写回位置和事件的两个指针，设置该 CPU 的用户态标记，转到用户执行流的私有栈。内核调用栈停在 `kern_miri_user_step`。
+2. **用户函数停在系统调用处。** KMiri 保留 Rust 调用帧和局部变量，为暂停点分配一个标签，用它编码返回的 PC。这个 PC 供内核识别恢复位置，实际的 MIR 调用帧仍由解释器保存。KMiri 写出事件，清除当前 CPU 的用户态标记，暂停用户执行流，恢复刚才等待的内核线程。启用数据竞争检测时，两个方向的交接都会调用 `hand_over_cpu`，让检测器知道同一 CPU 上前后两段执行的顺序。
+3. **内核处理请求。** `enter` 将 PC 和 SP 写回寄存器现场。[x86_64 分派入口][x86]把 `SYS_WRITE` 放进 RAX，把 fd 1、地址 `0x1700`、长度 13 分别放进 RDI、RSI、RDX。内核仍以 A 的身份查找 fd 1，读取 A 的缓冲区。
+4. **用户函数收到结果。** 内核把 13 写进 `position.values[0]`，再次调用 `kern_miri_user_step`。KMiri 根据上下文和恢复位置找到暂停的用户执行流，让原先的调用返回 13。调用者可以接着关闭文件，无需从入口 `0x1040` 重跑程序。再次写入时，内核返回 `-9`。恢复后的 relibc 把它转换为 `-1`，并将 `EBADF` 写入该用户执行流的线程局部变量 `errno`。
+
+[脚本重放](#r-redox.user.script)也经过同一套寄存器分派。此时 KMiri 只需记住脚本执行到哪一步、上次调用应返回什么，没有一组等着恢复的 Rust 用户调用帧。
+
+### 请求阻塞时，谁来切换任务和页表
+r[redox.user.switch.address]
+
+运行 [`./kmiri.sh program scheme/ipc`](#r-redox.user.service.ipc)。[客户端和服务端][ipc]都把 `BUF` 定义为 `0x1500`。跟踪一次打开文件的请求，就能看到为什么必须结合当前任务解释这个地址。
+
+1. 客户端 A 在自己的 `0x1500` 写入四个字节 `note`，用根描述符 2 发起 `SYS_OPENAT_INTO2`。进入内核后，A 的用户函数已经暂停。等待服务端应答时，A 的内核调用也会阻塞。
+2. Redox 选中服务端 B。[调度适配层][task-switch]通过 `kern_miri_context_switch` 恢复目标内核上下文，再执行 `switch_finish_hook`。这一步恢复的是 B 在内核中的执行位置。等 B 的系统调用返回，才轮到 B 的用户函数继续。
+3. [每个 CPU 的切换钩子][address-switch]比较前后两个地址空间。若指向同一个对象就直接返回。这里 A 和 B 各有一张页表，CPU 要从 A 的 `used_by` 集合退出，处理待确认的 TLB 刷新，再加入 B 的集合，更新 `current_addrsp` 并调用 `make_current`。若目标是没有用户地址空间的空闲上下文，则安装空用户页表。
+4. [服务端 B][ipc-fixture] 通过 fd 1 上的 `SYS_READ` 把 64 字节请求包读到自己的 `0x1500`。它从包内的 `args[1]` 取得路径的访问地址，读出 `note`，再用自己的 `0x1500` 发回 16 字节应答。A 和 B 的缓冲区地址数值相同，内容各自独立。
+5. 应答使 A 可以继续执行。调度器再次选中 A 时，恢复 A 的内核现场和地址空间。打开操作完成后，A 的用户函数才从 `syscall` 收到 fd 3。唤醒只意味着任务可以运行，具体何时运行由调度器决定。
+
+在 x86_64 上，[RMM 的 KMiri 实现][table-switch]用 `root()` 和 `install()` 读取和安装模拟页表根，代替读写硬件 CR3。单页和全量地址翻译缓存失效分别交给 `flush()` 和 `flush_all()`。Redox 仍决定何时更换页表、何时让旧翻译失效。
+
+**页表管到哪些内存？** [用户执行流的私有栈和 Rust 堆][flow]由 KMiri 保存，未映射进 Redox 用户页表。访问用户映射时，`kern_miri_u_load`、`kern_miri_u_store` 和 `kern_miri_u_cas` 才会按用户权限查页表。例如[控制台缓冲区](#r-redox.user.write.buffer)先从 Rust 切片复制到用户地址 `0x1700`，内核拿到的是这个用户地址。普通 Rust 局部变量的读写不能用来验证 Redox 的页表保护。
+
+### 缺页和中断如何改变返回路径
+r[redox.user.switch.events]
+
+系统调用、缺页和中断都可能让用户执行流暂停。[KMiri 写回事件时][flow-event]会区分恢复位置。系统调用的 PC 指向调用之后，缺页保留出错的访问位置。否则内核即使补好了映射，用户程序也会跳过那次读写。
+
+- **用户访问缺页。** Redox 的 `enter` 从事件中取出故障地址、是否写入和页面是否存在，标明访问来自用户态，交给 `page_fault_handler`。当前入口要求处理成功，再次进入用户态时可以重试。另一个容易混淆的例子是[控制台测试](#r-redox.user.program.lifecycle)把无效地址传给时钟系统调用。此时是内核向用户缓冲区复制结果失败，用户函数收到 `EFAULT`。
+- **用户执行前已有中断待处理。** KMiri [要求内核在关中断状态下交接][flow-irq]，并在[恢复用户函数前检查当前 CPU 的待处理中断][flow-switch]。若有中断，KMiri 可以先返回中断事件，用户函数还没执行下一步。这里的 [Redox 用户入口][enter]只接收系统调用和缺页，其他事件会触发 `unsupported user event`。下面的双核测试走独立的内核中断入口，不能据此推断用户态定时抢占已经跑通。
+
+### 两个 CPU 如何协调唤醒和页表刷新
+r[redox.user.switch.smp]
+
+用户执行流可以暂停，CPU 仍有自己的当前任务、页表根和中断状态。CPU 0 更换页表不会自动改变 CPU 1 的页表。若另一颗 CPU 还缓存着旧的地址翻译，内核需要通知它刷新，并确认它已经处理请求。这种跨核刷新称为 TLB shootdown。
+
+运行 `./kmiri.sh smp`，对照[双核测试中的断言][smp-switch]观察三个阶段。
+
+| 日志 | CPU 0 做什么 | CPU 1 做什么 |
+| --- | --- | --- |
+| `Redox SMP handshake OK` | 注册核间中断（IPI）入口，给第二颗 CPU 准备启动栈和空闲栈，等待它上线 | 安装空用户页表，进入空闲上下文，登记自己并通知 CPU 0 |
+| `Redox remote wake OK` | 创建工作任务，将它限定在 CPU 1 上并远程唤醒，检查本核仍使用空用户页表 | 处理中断和唤醒队列，调度工作任务，检查本核已安装非空用户页表 |
+| `Redox TLB ack OK` | 记录地址空间的 `tlb_ack`，向 CPU 1 发出刷新请求，最终检查计数恰好增加 1 | 处理刷新请求，检查待刷新标志已清除，阻塞工作任务，回到空闲上下文并检查空用户页表已恢复 |
+
+KMiri 可能把多个 IPI 合并成一次通知。因此 CPU 1 每次进入中断处理函数都会检查 TLB 刷新请求和任务唤醒队列，不能靠中断次数判断完成了多少项工作。这个测试验证的是内核工作任务的远程唤醒和刷新确认。`scheme/ipc` 验证两个用户任务之间的请求和应答。两者都没有验证一个正在运行的 Rust 用户函数从 CPU 0 迁移到 CPU 1 后继续执行。
+
 ## 把操作简化为系统调用并重放
 r[redox.user.script]
 
@@ -357,3 +422,11 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 [write]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/syscall/fs.rs#L593-L611
 [write-c]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/unistd/write.c
 [x86]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/arch/x86_64/mod.rs#L58-L70
+[address-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/percpu.rs#L167-L241
+[flow-event]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L710-L734
+[flow-irq]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L344-L359
+[flow-switch]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L632-L708
+[smp-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/smp.rs#L37-L142
+[table-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/rmm/src/arch/x86_64.rs#L60-L91
+[task-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/schedule.rs#L118-L142
+[ipc-fixture]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/fixture.rs#L41-L129
