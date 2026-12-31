@@ -346,7 +346,7 @@ r[redox.user.program.lifecycle]
 ### Rust 用户程序的执行模式
 r[redox.user.program.modes]
 
-同一个测试 ID 可以走两条路径。两者都启动 Redox 内核，由内核调度 Rust 用户任务。区别在于系统调用之前执行了哪些用户态代码。
+单项运行器中的同一个测试 ID 可以走两条路径。两者都启动 Redox 内核，由内核调度 Rust 用户任务。区别在于系统调用之前执行了哪些用户态代码。
 
 | 单项运行器参数 | 用户态调用路径 | 验证范围 |
 | --- | --- | --- |
@@ -486,6 +486,25 @@ r[redox.user.truncate]
 
 [对齐修复和原始诊断](redox.md#r-redox.ub.fs-meta)记录了这处差异。修复后，请求经内核转发给在线 RedoxFS。客户端重开文件，申请读取 101 字节，确认收到 100 个零字节、第 101 个字节的哨兵不变，再次读取返回 EOF。对只读描述符调用 `ftruncate` 时还会检查 `-1` 和 `EBADF`。
 
+### 阶段 3 在现有测例中覆盖了哪些库代码
+r[redox.user.library.coverage]
+
+[单项运行器][runner] 为 10 个 ID 提供 `--libc original`。其中 9 个测试调用 relibc，ACID 保留上游的原始 syscall 接口。选择 `original` 并不自动取得 [L1 等价等级](redox-tests.md#r-redox.tests.levels)。以下按 ID 统计，重复运行和系统调用对照版本不另计。
+
+| 测试 | 库入口与核对内容 | 等级 |
+| --- | --- | --- |
+| `relibc/unistd/write`、`relibc/fcntl/create` | 检查写入长度、上游输出，以及原始库的错误转换或文件读回 | L1 |
+| `relibc/time/gettimeofday`、`os-test/basic/time/clock_gettime` | 分别检查实时时钟的微秒和单调时钟的纳秒。后者还要求 `time::clock_gettime` 和 `redox::clock_gettime` 均命中，时钟 ID 为 4，内核在同一执行流返回 0 | L1 |
+| `relibc/unistd/fsync`、`relibc/unistd/ftruncate` | 经在线 RedoxFS 同步或改变文件长度，重开检查数据和 EOF | L1 |
+| `relibc/unistd/dup` | [文件客户端][file]用 `dup` 自动分配 fd 5，核对共享偏移和上游输出。用 `dup2` 替换已打开的 fd 1，刷新 `printf` 输出后重开文件读回 `hello fd 4` | L1 |
+| `relibc/sys_mman/mmap` | [映射测试][mapping]调用原始 `getpagesize`、`mmap`、`madvise`、`rand` 和 `munmap`，核对页大小和八行进度输出，解除中间页后检查两个相邻页 | L1 |
+| `relibc/unistd/pipe` | [父子任务][pipe-library]执行原始管道、读写、关闭和打印函数。子任务由引导代码创建并继承描述符，没有执行上游的 `fork` | L3 |
+| `acid/efault` | [ACID 原测试][acid-raw]直接用 `syscall3` 传入无效地址。检查 `actual_path = redox_syscall` 和同一执行流返回的 `-14` | raw-abi，单列 |
+
+**为什么要保留原始调用边界？** [时钟与非法地址入口][extra-programs]都由 Rust 执行。时钟测试把有效的 `timespec` 交给 relibc，传输层取回内核写入的秒和纳秒。ACID 则把 `0xdeadbeef` 和 `0xfeedface` 作为整数交给 [Redox syscall 传输层][raw-transport]。若先经过 `unistd::write`，它会在内核检查地址前构造无效的 Rust 切片，改变测试要验证的行为。
+
+**映射测试还暴露了运行环境的差异。** Redox 的 `madvise` 当前只记录尚未实现的提示并返回成功。初次执行时，日志库读取了内核的全局日志过滤器，KMiri 拒绝这次跨域访问。现在[临时构建副本][setup]把该提示交给用户态日志接口，并为每个用户执行流独立保存随机数生成器及其采样状态。测例可以继续执行，也保留了原提示。这项结果不代表内核实现了 `madvise` 的内存策略。
+
 ### 复现原始库测试并检查执行证据
 r[redox.user.evidence]
 
@@ -496,6 +515,11 @@ python3 redox-os/scripts/kmiri-case.py relibc/fcntl/create "$out/create" --libc 
 python3 redox-os/scripts/kmiri-case.py relibc/time/gettimeofday "$out/gettimeofday" --libc original
 python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate "$out/ftruncate" --libc original
 python3 redox-os/scripts/kmiri-case.py relibc/unistd/fsync "$out/fsync" --libc original
+python3 redox-os/scripts/kmiri-case.py relibc/unistd/dup "$out/dup" --libc original
+python3 redox-os/scripts/kmiri-case.py relibc/sys_mman/mmap "$out/mmap" --libc original
+python3 redox-os/scripts/kmiri-case.py relibc/unistd/pipe "$out/pipe" --libc original
+python3 redox-os/scripts/kmiri-case.py os-test/basic/time/clock_gettime "$out/clock" --libc original
+python3 redox-os/scripts/kmiri-case.py acid/efault "$out/efault" --libc original
 ```
 
 查看各目录的 `console.log` 和 `result.json`。以 `write` 的原始库版本为例，按以下顺序核对两轮结果。
@@ -574,45 +598,50 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 - `fsync` 在测试卷创建并写入 `sync`，以此替代上游的预置文件。以读写方式重开，同步返回 0，关闭后读回 `redox`。内存盘上的重新打开不能证明断电持久性。
 - `ftruncate` 创建 `ftruncate.out`，按描述符扩展到 100 字节。关闭后按路径重新打开并再次设置长度，模拟上游的 `truncate(path, 100)`。请求读取 101 字节时只返回 100 个零字节，末尾哨兵不变。用只读描述符截断返回 EBADF。
 
-[arm]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/arch/aarch64/mod.rs#L105-L117
+[arm]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/arch/aarch64/mod.rs#L105-L117
 [call]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L853-L881
-[console]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/console.rs
-[debug]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/scheme/debug.rs#L169-L188
-[dispatch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/syscall/mod.rs
-[enter]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/user.rs#L71-L141
-[expected]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/expected/unistd/write.stdout
+[console]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/console.rs
+[debug]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/scheme/debug.rs#L169-L188
+[dispatch]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/syscall/mod.rs
+[enter]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/user.rs#L71-L141
+[expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/write.stdout
 [flow]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L1-L43
-[file]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/original.rs#L128-L234
+[file]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L171-L277
 [files]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/scheme.rs
-[ipc]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/ipc.rs
-[metadata]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/syscall/src/data.rs#L180-L226
-[original]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/original.rs#L1-L14
-[pal]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/platform/redox/mod.rs#L1969-L1973
-[posix]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/redox-rt/src/sys.rs#L59-L70
+[ipc]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/ipc.rs
+[metadata]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/syscall/src/data.rs#L180-L226
+[original]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L1-L14
+[pal]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/redox/mod.rs#L1969-L1973
+[posix]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L59-L70
 [resource]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/resource.rs
-[run]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/kmiri.sh
-[runner]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/scripts/kmiri-case.py
-[runtime]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/kmiri/runtime.rs
-[script]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/kmiri-user.toml
-[setup]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/kmiri/prepare.py
-[std-fs]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/redox-rt/src/sys.rs#L861-L870
+[run]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/kmiri.sh
+[runner]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/scripts/kmiri-case.py
+[runtime]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/runtime.rs
+[script]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/kmiri-user.toml
+[setup]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/prepare.py
+[std-fs]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L861-L870
 [steps]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user.rs#L600-L710
-[transport]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/kmiri/transport.rs#L1-L29
-[truncate-c]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/unistd/ftruncate.c
-[unistd]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/header/unistd/mod.rs#L1494-L1499
-[user]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/kmiri-user/src/lib.rs
-[write]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/syscall/fs.rs#L593-L611
-[write-c]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/unistd/write.c
-[x86]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/arch/x86_64/mod.rs#L58-L70
-[address-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/percpu.rs#L167-L241
+[transport]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L1-L29
+[truncate-c]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/unistd/ftruncate.c
+[unistd]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/header/unistd/mod.rs#L1494-L1499
+[user]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/kmiri-user/src/lib.rs
+[write]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/syscall/fs.rs#L593-L611
+[write-c]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/unistd/write.c
+[x86]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/arch/x86_64/mod.rs#L58-L70
+[address-switch]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/percpu.rs#L167-L241
 [flow-event]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L710-L734
 [flow-irq]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L344-L359
 [flow-switch]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L632-L708
-[smp-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/smp.rs#L37-L142
-[table-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/rmm/src/arch/x86_64.rs#L60-L91
-[task-switch]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/schedule.rs#L118-L142
-[ipc-fixture]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/fixture.rs#L41-L129
-[program-manifest]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/Cargo.toml
-[program-backend]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/kmiri-user/src/kmiri.rs#L1-L114
-[program-build]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/build.rs#L82-L87
-[transport-read]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/kmiri/transport.rs#L29-L37
+[smp-switch]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/smp.rs#L37-L142
+[table-switch]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/rmm/src/arch/x86_64.rs#L60-L91
+[task-switch]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/schedule.rs#L118-L142
+[ipc-fixture]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/fixture.rs#L41-L129
+[program-manifest]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/Cargo.toml
+[program-backend]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/kmiri-user/src/kmiri.rs#L1-L114
+[program-build]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/build.rs#L82-L87
+[transport-read]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L29-L37
+[mapping]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L57-L116
+[pipe-library]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L279-L321
+[extra-programs]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L38-L55
+[acid-raw]: https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/memory.rs
+[raw-transport]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L110-L129

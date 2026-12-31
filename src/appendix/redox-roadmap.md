@@ -132,6 +132,8 @@ r[redox.roadmap.userspace]
 | 4．Rust 标准库与用户运行时 | 为目标标准库提供正确的 Redox 后端，接入启动、分配、线程局部存储、工作目录和描述符初始化。 | 先用一个调用 `std::fs::write` 和 `std::fs::read` 的小程序验证读写，再检查缺失文件的错误。跟踪请求进入 Redox 内核及文件服务，排除宿主文件系统代为完成操作。 |
 | 5．原始 Rust 测试零修改 | 运行器能从固定的上游版本选取并构建原测试入口，按需准备参数、依赖和环境，采集程序输出和退出状态。 | 对照上游版本核对测试源码与辅助模块，确认构建输入未被替换。记录实际入口、执行的断言、输出与退出状态。逐项报告通过、失败和跳过的测试，不能从一个样例推断整个套件可运行。 |
 
+**阶段 3 的当前结果。** [现有 10 个测试入口](redox-userspace-support.md#r-redox.user.library.coverage)均已接入对应库接口。原始 relibc 覆盖 9 项，其中 8 项满足 L1，管道测试仍用引导任务代替 `fork`。ACID 原测试使用裸系统调用，保留相同接口。新增单调时钟和非法地址检查都要求参数与同一执行流的返回值匹配。映射测试还核对两次解除映射，管道测试区分子任务向 fd 4 的写入与父任务的标准输出。
+
 建议先用一个文件读写场景贯通第四阶段，再选择依赖相同的上游 Rust 测试验证第五阶段。若仍需把测试里的标准库调用改成 `UPtr` 或直接系统调用，应记录被替换的代码及实际覆盖路径。
 
 ## 交付与回归
@@ -394,28 +396,28 @@ r[redox.roadmap.libc.dup]
 
 `relibc/unistd/dup` 检查共享偏移、原描述符关闭后的读取和描述符 1 的写入。客户端显式指定目标编号。两项串行运行，每项两轮共退出四个任务，每轮结束后均为 277 帧。
 
-[abi]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/syscall/Cargo.toml
+[abi]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/syscall/Cargo.toml
 [acid-memory]: https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/memory.rs
-[calls]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/platform/redox/calls.rs
-[config]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/config/auto-test.toml
+[calls]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/redox/calls.rs
+[config]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/config/auto-test.toml
 [dir]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/dir.rs
-[enter]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/user.rs#L71-L141
-[expected]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/expected/unistd/write.stdout
+[enter]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/user.rs#L71-L141
+[expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/write.stdout
 [files]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/scheme.rs
 [kernel-upstream]: https://github.com/redox-os/kernel/commit/6875d39e34c18c9be0730c878116767d1e573ba7
-[make-run]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/Makefile.run.mk
-[make-tests]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/Makefile.tests.mk
+[make-run]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/Makefile.run.mk
+[make-tests]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/Makefile.tests.mk
 [memory]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/disk/memory.rs
 [mount]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/mod.rs
 [mounted]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/tests/tests.rs
-[pal]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/platform/redox/mod.rs#L1969-L1973
-[posix]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/redox-rt/src/sys.rs#L59-L70
+[pal]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/redox/mod.rs#L1969-L1973
+[posix]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L59-L70
 [resource]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/resource.rs
-[rmm]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/rmm/src/kmiri.rs
-[run]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/kmiri.sh
-[runner]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/scripts/kmiri-case.py
-[schedule]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/startup/memory/kmiri/schedule.rs
-[scheme]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/src/scheme/user.rs
+[rmm]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/rmm/src/kmiri.rs
+[run]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/kmiri.sh
+[runner]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/scripts/kmiri-case.py
+[schedule]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/schedule.rs
+[scheme]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/scheme/user.rs
 [sortix-time]: https://gitlab.com/sortix/os-test/-/blob/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134/basic/time/clock_gettime.c
 [tests]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/tests.rs
-[write-c]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/unistd/write.c
+[write-c]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/unistd/write.c
