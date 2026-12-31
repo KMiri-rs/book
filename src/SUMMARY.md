@@ -48,6 +48,7 @@
   - [Redox 的 KMiri 适配](./appendix/redox.md)
     - [Redox 用户态测试与内核切换](./appendix/redox-userspace-support.md)
       - [Redox 的 fork 设计与管道测试](./appendix/redox-userspace-support/fork.md)
+      - [Redox 的 ACID 用户态测试](./appendix/redox-userspace-support/acid.md)
     - [Redox 适配路线图](./appendix/redox-roadmap.md)
     - [Redox 测试的 Rust 重写规则](./appendix/redox-tests.md)
   - [Rust for Linux 测试](./appendix/rust-for-linux.md)

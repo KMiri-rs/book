@@ -525,7 +525,7 @@ r[redox.user.library.coverage]
 | `relibc/unistd/dup` | [文件客户端][file]用 `dup` 自动分配 fd 5，核对共享偏移和上游输出。用 `dup2` 替换已打开的 fd 1，刷新 `printf` 输出后重开文件读回 `hello fd 4` | L1 |
 | `relibc/sys_mman/mmap` | [映射测试][mapping]调用原始 `getpagesize`、`mmap`、`madvise`、`rand` 和 `munmap`，核对页大小和八行进度输出，解除中间页后检查两个相邻页 | L1 |
 | `relibc/unistd/pipe` | [父子任务][pipe-library]调用管道、[单线程 fork](#r-redox.user.fork)、读写、关闭和打印函数，核对父子返回值、消息和 EOF | L1 |
-| `acid/efault` | [ACID 原测试][acid-raw]直接用 `syscall3` 传入无效地址。检查 `actual_path = redox_syscall` 和同一执行流返回的 `-14` | raw-abi，单列 |
+| `acid/efault` | [ACID 的 efault 场景](redox-userspace-support/acid.md#r-redox.user.acid.efault)按[上游原测试][acid-raw]直接用 `syscall3` 传入无效地址。检查 `actual_path = redox_syscall` 和同一执行流返回的 `-14` | raw-abi，单列 |
 
 **为什么要保留原始调用边界？** [时钟与非法地址入口][extra-programs]都由 Rust 执行。时钟测试把有效的 `timespec` 交给 relibc，传输层取回内核写入的秒和纳秒。ACID 则把 `0xdeadbeef` 和 `0xfeedface` 作为整数交给 [Redox syscall 传输层][raw-transport]。若先经过 `unistd::write`，它会在内核检查地址前构造无效的 Rust 切片，改变测试要验证的行为。
 

@@ -134,7 +134,7 @@ r[redox.roadmap.userspace]
 
 **阶段 3 的当前结果。** [现有 10 个测试入口](redox-userspace-support.md#r-redox.user.library.coverage)均已接入对应库接口。原始 relibc 覆盖的 9 项均满足 L1，含[单线程管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)。ACID 原测试使用裸系统调用，保留相同接口。新增单调时钟和非法地址检查都要求参数与同一执行流的返回值匹配。映射测试还核对两次解除映射，管道测试区分子任务向 fd 4 的写入与父任务的标准输出。
 
-**进程创建的后续目标。** [管道测试的扩展设计](redox-userspace-support/fork.md#r-redox.user.fork.future)把解释器栈快照、进程与线程状态拆分、`pthread_atfork` 回调分开验收。先验证无闭包的单线程返回与两组回调的顺序，再验证多线程中只有调用者进入子进程，以及跨线程注册的回调仍然有效。
+**进程创建的后续目标。** 优先以 relibc 的 C 测例为规范，使用 Rust 等价入口验证。参见 [ACID 的现状和后续接入条件](redox-userspace-support/acid.md#r-redox.user.acid.fork)。[管道测试的扩展设计](redox-userspace-support/fork.md#r-redox.user.fork.future)把解释器栈快照、进程与线程状态拆分、`pthread_atfork` 回调分开验收。先验证无闭包的单线程返回与两组回调的顺序，再验证多线程中只有调用者进入子进程，以及跨线程注册的回调仍然有效。
 
 建议先用一个文件读写场景贯通第四阶段，再选择依赖相同的上游 Rust 测试验证第五阶段。若仍需把测试里的标准库调用改成 `UPtr` 或直接系统调用，应记录被替换的代码及实际覆盖路径。
 
