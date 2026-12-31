@@ -112,13 +112,69 @@ r[redox.user.fork.order]
 ### 阻碍记录
 r[redox.user.fork.blockers]
 
-**第 1 步，尚未解决。** 以下结论来自源码核对，尚未运行去掉闭包的测试。
+**第 1 步，尚未解决。** 已核对源码并单独复现帧复制的编译错误，尚未运行去掉闭包的管道测试。
 
 - **普通调用无法进入当前引导服务。** [临时构建的 `fork_impl`][fork-build] 从 `KMIRI_FORK` 取出一次性闭包，未登记时返回 `ENOSYS`。直接删掉测试闭包会在发出 `0xfffd` 前中止。第一项定向验证应区分库内提前返回与内核已经收到请求。
-- **子任务缺少可恢复的调用栈。** [当前子任务入口][fork-start]用新栈执行闭包。[rustc 的 `Frame`][rustc-frame]包含私有的返回位置、返回目标和仅在解释器内部可访问的局部变量。[`with_extra`][rustc-extra]消耗原帧，无法同时保留父子两份可继续执行的帧。现已在独立源码副本中验证[帧快照接口](#r-redox.user.fork.snapshot)，运行中的 KMiri 仍使用原工具链。
+- **子任务缺少可恢复的调用栈。** [当前子任务入口][fork-start]用新栈执行闭包。当前工具链缺少[直接复制 MIR 栈帧的接口](#r-redox.user.fork.frame)。独立副本中的[帧快照原型](#r-redox.user.fork.snapshot)已通过定向检查，KMiri 尚未接入。
 - **复制用户映射仍未覆盖解释器私有分配。** [KMiri 的内存访问检查][fork-memory]按执行流识别私有堆和线程局部存储。若子任务沿用父任务的分配标识，可能触发跨执行流访问检查。用下节的栈指针和堆缓冲区分别验证，保留现有隔离检查。
 
 后续遇到阻碍时，在对应步骤下补充源码版本、复现命令、预期行为、首次出现差异的位置和原始诊断。解决后追加修复提交及同条件复测结果。未执行的设计风险与实际失败分开记录。
+
+### rustc 的 MIR Frame 缺少直接复制接口
+r[redox.user.fork.frame]
+
+单线程 `fork` 要保留父进程暂停时的调用栈，同时为子进程建立一份能从同一位置继续执行的栈。Redox 复制用户页表后，[KMiri 线程][fork-stack]中的 MIR 栈帧仍由解释器管理。当前工具链 `nightly-2026-11-16`（rustc `5f4effd57`）的 [`Frame`][rustc-frame] 没有实现 `Clone`。
+
+#### 最小复现与编译器诊断
+r[redox.user.fork.frame.repro]
+
+安装该工具链的 `rustc-dev` 组件后，将下面的代码保存为 `frame.rs`。示例使用默认的指针来源类型和附加状态，单独检查 rustc 的帧接口，无需启动 Redox。
+
+```rust,ignore
+#![feature(rustc_private)]
+extern crate rustc_const_eval;
+use rustc_const_eval::interpret::Frame;
+
+pub fn duplicate<'tcx>(frame: &Frame<'tcx>) -> Frame<'tcx> {
+    Clone::clone(frame)
+}
+```
+
+```sh
+rustc +nightly-2026-11-16 --edition=2024 --crate-type=lib --emit=metadata frame.rs
+```
+
+上述命令在未应用补丁的工具链上产生以下诊断。
+
+```text
+error[E0277]: the trait bound `Frame<'tcx>: Clone` is not satisfied
+ --> frame.rs:6:18
+  |
+6 |     Clone::clone(frame)
+  |     ------------ ^^^^^ the trait `Clone` is not implemented for `Frame<'tcx>`
+  |     |
+  |     required by a bound introduced by this call
+
+error: aborting due to 1 previous error
+
+For more information about this error, try `rustc --explain E0277`.
+```
+
+显式调用 `Clone::clone(frame)` 并要求返回拥有所有权的 `Frame`，可以排除只复制共享引用的情况。E0277 只说明这条复制路径在类型检查时失败，不能据此判定发生了运行时 UB。
+
+#### 为什么读取帧字段还不够
+r[redox.user.fork.frame.return]
+
+[`current_loc()`、`return_cont()`、`return_place()` 和 `locals()`][rustc-access] 可以读取暂停位置、返回控制流、结果写入目标和局部变量。KMiri 无法直接写入构造新帧所需的全部字段。[`with_extra(self, extra)`][rustc-extra] 会消耗原帧，无法同时保留父子两份栈。
+
+以 `outer` 中的 `let pid = inner();` 为例。若结果写到调用者的局部变量，[`Place::Local`][rustc-local] 除了局部变量编号，还保存调用者局部变量表的地址 `locals_addr`，供解释器检查目标是否仍属于当前帧。
+
+| 恢复路径 | `inner` 返回时使用的局部变量表 | `outer` 观察到的结果 |
+| --- | --- | --- |
+| 父进程 | 原来的 `outer` 表 | 正 PID |
+| 子进程 | 复制后的 `outer` 表，局部变量编号不变 | 0 |
+
+若原样保留父帧的 `locals_addr`，子帧返回时的地址校验就会与新表不符。若结果目标是内存指针，还要按子进程的分配关系转换指针来源。因此下节的原型提供带映射函数的快照接口，保留普通 `Clone` 调用的编译错误。验收原型时应运行专门的快照检查。
 
 ### 已验证的编译器帧快照原型
 r[redox.user.fork.snapshot]
@@ -220,3 +276,5 @@ r[redox.user.fork.hooks]
 [fork-memory]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L261-L301
 [snapshot-patch]: https://github.com/TongmingLAIC/KMiri-rs/blob/8b8746c5812d8552b6e1e0eaa8c58114ac8e41aa/tool/rustc-frame/frame.patch
 [snapshot-check]: https://github.com/TongmingLAIC/KMiri-rs/blob/8b8746c5812d8552b6e1e0eaa8c58114ac8e41aa/tool/rustc-frame/check.sh
+[rustc-access]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/stack.rs#L287-L309
+[rustc-local]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/place.rs#L183-L201
