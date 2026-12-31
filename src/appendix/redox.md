@@ -1,4 +1,5 @@
 # Redox 的 KMiri 适配
+r[redox.overview]
 
 各阶段的仓库分工、依赖和验收条件见 [Redox 适配路线图](redox-roadmap.md)。
 
@@ -7,6 +8,7 @@
 `(cd kmiri && ./miri install)`。构建脚本需要 NASM。
 
 ## 定向回归
+r[redox.regression]
 
 在 Redox 目录按需选择单行运行。脚本固定 seed 0、Tree Borrows、permissive
 provenance 和本目录的机器描述。每个模块都核对命中数。libtest 使用宿主分配器，
@@ -41,13 +43,15 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 其中 test-acid 默认列出 5 个基准，未计入单元测试。
 
 ## 新增子模块的测例与 UB 分布
+r[redox.coverage]
 
-运行原始 relibc 的 `unistd/ftruncate` 首次暴露 **1 处[运行时 UB](#redox-ub-05)**，根因位于内核仓库的共享 syscall 库。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#redox-ub-04)**。
+运行原始 relibc 的 `unistd/ftruncate` 首次暴露 **1 处[运行时 UB](#r-redox.ub.fs-meta)**，根因位于内核仓库的共享 syscall 库。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#r-redox.ub.pthread)**。
 常量求值错误在测试启动前就阻止了编译，因此只计入适配阶段统计，不归到某个系统测试名下。
 
 ### 经过 Redox 内核的系统测试
+r[redox.coverage.system]
 
-`redox-os/config/auto-test.toml` 列出三个套件。按下表口径，**2,536 项运行时候选中，已有 10 个 Rust 等价场景在 KMiri 下跑通，原始程序跑通 0 项**。
+[`redox-os/config/auto-test.toml`][config] 列出三个套件。按下表口径，**2,536 项运行时候选中，已有 10 个 Rust 等价场景在 KMiri 下跑通，原始程序跑通 0 项**。
 这十个场景均经过 Redox 内核启动、调度、系统调用和任务退出。每个场景重复运行两轮只计一次。
 
 | 测试套件 | 清单总数 | 编译与命名空间检查 | 运行时候选 | 原件跑通 | 等价跑通 | 等价数 / 清单总数 | 等价数 / 运行时候选 | 新增 UB |
@@ -57,7 +61,7 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 | Sortix os-test | 6,088 | 3,917 | 2,171 | 0 | 1 | 0.016% | 0.046% | 0 |
 | **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **1** |
 
-其中 relibc 的 8 个等价场景已有 **5 个**通过[原始 Rust 库实现](#redox-original-libc)运行两轮，分别是 `unistd/write`、`fcntl/create`、`time/gettimeofday`、`unistd/ftruncate` 和 `unistd/fsync`。这五项沿用 Rust 翻译入口，仍计在原来的 8 项内。上游 C 原件和测试等价性审计另计。
+其中 relibc 的 8 个等价场景已有 **5 个**通过[原始 Rust 库实现](redox-userspace-support.md#r-redox.user.program.modes)运行两轮，分别是 `unistd/write`、`fcntl/create`、`time/gettimeofday`、`unistd/ftruncate` 和 `unistd/fsync`。这五项沿用 Rust 翻译入口，仍计在原来的 8 项内。上游 C 原件和测试等价性审计另计。
 
 “运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价场景覆盖面，不能用作原始套件通过率。
 UB 只统计实际跑通这些场景时首次暴露的独立根因。
@@ -74,12 +78,13 @@ UB 只统计实际跑通这些场景时首次暴露的独立根因。
 
 **清单来源与去重规则**
 
-- [ACID 7bac8bcf](https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/main.rs) 按 x86-64 Redox 下 `tests.insert` 注册的不同名称计数。组合入口按一个名称计，另有 10 个 `benches` 入口。源码配方的 `cargo test` 使用另一份清单，未并入 49 项。
-- 在 `Redox/relibc/tests` 运行 `make -f Makefile.kmiri.mk`，默认配置有 324 个二进制路径（208 项比对输出、116 项只查退出状态）。按 `source` 去重后得到 316 个程序，分类见下表。纯静态配置与默认配置重叠。
-- [Sortix os-test a9a7b87c](https://gitlab.com/sortix/os-test/-/tree/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134) 按 `misc/suites.list` 中 15 个目录和 `misc/GNUmakefile.shared` 的规则清点。扣除 `include` 的 3,758 项编译检查和 `namespace` 的 159 项命名空间检查，剩余 2,171 项。Redox 的 `recipes/tests/os-test-bins/recipe.toml` 跳过其中 5 项可能挂起的测试，表中保留这些候选。按该跳过策略，Sortix 剩 2,166 项，三个套件共 2,531 项。
-- ACID 和 Sortix 采用 `Redox/redox-os/scripts/kmiri-case.py` 记录的上游版本。运行器使用 `acid/`、`relibc/` 和 `os-test/` 前缀选择场景。下表中的八个 relibc 等价场景已经计入上表。
+- [ACID 7bac8bcf][acid] 按 x86-64 Redox 下 `tests.insert` 注册的不同名称计数。组合入口按一个名称计，另有 10 个 `benches` 入口。源码配方的 `cargo test` 使用另一份清单，未并入 49 项。
+- 在 [`Redox/relibc/tests`][manifest] 运行 `make -f Makefile.kmiri.mk`，默认配置有 324 个二进制路径（208 项比对输出、116 项只查退出状态）。按 `source` 去重后得到 316 个程序，分类见下表。纯静态配置与默认配置重叠。
+- [Sortix os-test a9a7b87c][sortix] 按 `misc/suites.list` 中 15 个目录和 `misc/GNUmakefile.shared` 的规则清点。扣除 `include` 的 3,758 项编译检查和 `namespace` 的 159 项命名空间检查，剩余 2,171 项。Redox 的 [`recipes/tests/os-test-bins/recipe.toml`][recipe] 跳过其中 5 项可能挂起的测试，表中保留这些候选。按该跳过策略，Sortix 剩 2,166 项，三个套件共 2,531 项。
+- ACID 和 Sortix 采用 [`Redox/redox-os/scripts/kmiri-case.py`][runner] 记录的上游版本。运行器使用 `acid/`、`relibc/` 和 `os-test/` 前缀选择场景。下表中的八个 relibc 等价场景已经计入上表。
 
 ### 子模块自身的测例
+r[redox.coverage.modules]
 
 Cookbook 的 15 项是宿主构建工具单测，与上述十个系统测试场景分开统计。UB 列的 0 仅覆盖已运行部分，未执行的类别用“—”表示。
 
@@ -105,6 +110,7 @@ Rust 测例按仓库跟踪的源码中独立的 `#[test]` 和 `#[pollster::test]
 不并入 RedoxFS 的 53 项 Rust 测试。
 
 ## 裸机路径与判据
+r[redox.boot]
 
 `miri_start` 从 argv 后的 v1 表读取内存图、控制台、初始页表和内存盘范围。
 用默认 16 MiB 映像和 128 MiB 机器，保持默认 CPU-local 大小。
@@ -129,46 +135,42 @@ Rust 测例按仓库跟踪的源码中独立的 `#[test]` 和 `#[pollster::test]
 两种裸机回归都必须正常关机并输出相应阶段的成功标记。内核 panic 返回 2，
 解释器失败和空跑都会使脚本失败。单次裸机回归在开发机上约需两分钟。
 
-## 用户态回归
+## 用户态测试入口
+r[redox.userspace-entry]
 
-以下 12 步仅适用于固定事件脚本。由 Rust 用户程序主动发起系统调用的路径见[执行模式](#redox-original-libc)和 [write 实例](#redox-write)。
+[Redox 用户态测试与内核切换](redox-userspace-support.md)介绍两种运行方式。用 [`./kmiri.sh user`](redox-userspace-support.md#r-redox.user.script) 重放预设的内存操作和系统调用，或用 [`./kmiri.sh program`](redox-userspace-support.md#r-redox.user.write) 解释 Rust 程序，在调用点切换到内核并接收返回值。后者可选择原始 relibc 实现，也可运行系统调用对照版本。
 
-`user` 在临时目录组合机器描述和一页引导数据，退出时清理。页首写入 Redox，
-偏移 0x1a 存放入口 0x1040。由原生 `startup::kmain` 建立上下文和全局 scheme，
-`userspace_init` 调用 `usermode_bootstrap` 分配引导页、装入能力表并设置只读权限。
-机器没有 ACPI 表，ACPI、MADT 和 NUMA 的缺省提示符合这个配置。
+## 多核、架构与设备
+r[redox.machine]
 
-返回用户态时由 `kern_miri_user_step` 读取 kmiri-user.toml。脚本提供用户事件，
-没有执行 x86 机器码。系统调用经原生 `__inner_syscall_instruction` 分派。
-碰到缺页时，复制原语提供已完成长度和故障信息，内核的 `page_fault_handler`
-决定重试或返回 EFAULT。
+### 双核启动
+r[redox.machine.smp]
 
-| 步骤 | 判据 |
-| --- | --- |
-| 0–2 | 引导页 0x1000 有预期字节。clock_gettime 写入 0x1100 返回 0，写入未映射的 0x2000 返回 −14 |
-| 3–4 | 读取 0x7fffffffc000 的能力计数，x86-64 为 10，AArch64 为 11，尝试写入同一只读页返回 −14 |
-| 5–8 | 从 debug 根能力打开 fd 3，用户缓冲区写入 17 字节，控制台实际显示 Redox console OK，关闭返回 0 |
-| 9–10 | 将 O_NONBLOCK 打包到长度参数，openat_into2 返回 fd 4，关闭返回 0 |
-| 11 | 未定义的调用号 65535 经过分派返回 ENOSYS，验证后关机 |
+`./kmiri.sh smp` 独立启动两个 CPU，验证各自的页表根和空闲上下文。CPU 0 通过远端队列唤醒 CPU 1 的任务，再检查 IPI 和 TLB 应答。块设备的中断和 DMA 由[单独的板级测试](#r-redox.machine.block)覆盖。此处没有启动发行版用户态驱动，也未验证用户态中断。
 
-该入口用于固定脚本回归。没有用户进程退出、完整发行版启动或任意可执行文件支持。
+### AArch64 引导
+r[redox.machine.arm]
 
-### 双核与设备
+在 Redox 下用 `./kmiri.sh arm-boot` 检查页映射、堆和调度，用 `./kmiri.sh arm-user` 检查用户态引导与系统调用。再运行 `./kmiri.sh arm-console` 检查 Rust 控制台程序两轮退出和回收。三个入口均使用单核，和上表中的 5 项 AArch64 解析单测分开计数。原生构建可用 `cargo check --locked -Zbuild-std=core,alloc --bin kernel --target aarch64-unknown-linux-gnu` 检查。
 
-`./kmiri.sh smp` 独立启动两个 CPU，验证各自的页表根和空闲上下文。CPU 0 通过远端队列唤醒 CPU 1 的任务，再检查 IPI 和 TLB 应答。块设备的中断和 DMA 由[单独的板级测试](#块设备)覆盖。此处没有启动发行版用户态驱动，也未验证用户态中断。
+### 块设备
+r[redox.machine.block]
+
+`./kmiri.sh block` 只在命令行标记为 block 时执行。成功日志依次包含 `Redox block cancellation OK`、`Redox block IRQ and IOERR OK` 和 `Redox block DMA released`。磁盘由解释器初始化，测试不读写宿主块设备。
 
 ## 适配期间的未定义行为
+r[redox.ub]
 
 从 Redox 分支起点 `f01a561d` 起，共记录 **5 处独立 UB**。其中 4 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
 按首次暴露的独立根因计数，同一宏的多次展开和同一问题的重复运行都只计一次。
 
 | 首次暴露阶段 | UB 数量 | 案例与修复位置 |
 | --- | ---: | --- |
-| 前期单元测试 | 1 | [01 工作窃取夹具](#redox-ub-01) · `bf4a35ed` |
-| 前期单核启动 | 2 | [02 SRAT 初始化](#redox-ub-02) · `658c581b`， [03 任务入口](#redox-ub-03) · `f80b5c0e` |
-| 路线图 0、1、2A（系统调用对照）、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#阶段验收范围) |
-| 2A 扩展：编译 relibc 原始实现 | 1 | [04 pthread 布局检查](#redox-ub-04) · relibc `e33efe2c` |
-| 2A 扩展：运行原始 relibc | 1 | [05 文件调用元数据对齐](#redox-ub-05) · Redox `54bcd759` |
+| 前期单元测试 | 1 | [01 工作窃取夹具](#r-redox.ub.work-stealing) · `bf4a35ed` |
+| 前期单核启动 | 2 | [02 SRAT 初始化](#r-redox.ub.srat) · `658c581b`， [03 任务入口](#r-redox.ub.task-entry) · `f80b5c0e` |
+| 路线图 0、1、2A（系统调用对照）、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#r-redox.roadmap.scope) |
+| 2A 扩展：编译 relibc 原始实现 | 1 | [04 pthread 布局检查](#r-redox.ub.pthread) · relibc `e33efe2c` |
+| 2A 扩展：运行原始 relibc | 1 | [05 文件调用元数据对齐](#r-redox.ub.fs-meta) · Redox `54bcd759` |
 | **合计** | **5** | 运行时 4 处，编译期 1 处 |
 
 分支起点已包含的 RMM 非对齐访问修复
@@ -193,9 +195,8 @@ target/release/miri --sysroot "${XDG_CACHE_HOME:-$HOME/.cache}/miri/$toolchain" 
 前三个最小 PoC 均在 `nightly-2026-11-16` 对应的解释器上触发了同类错误，按各例说明修正后均正常退出。
 复现时比较触发操作和失效机制，分配编号和地址可以不同。
 
-<a id="redox-ub-01"></a>
-
-### 01 工作窃取夹具发布的 CPU 指针失效
+### 工作窃取夹具发布的 CPU 指针失效
+r[redox.ub.work-stealing]
 
 **原始诊断输出**
 
@@ -241,9 +242,8 @@ fn main() {
 }
 ```
 
-<a id="redox-ub-02"></a>
-
-### 02 从共享 CPU 切片派生相邻可写区域
+### 从共享 CPU 切片派生相邻可写区域
+r[redox.ub.srat]
 
 **原始诊断输出**
 
@@ -287,9 +287,8 @@ fn main() {
 }
 ```
 
-<a id="redox-ub-03"></a>
-
-### 03 初始栈的任务入口丢失函数指针来源
+### 初始栈的任务入口丢失函数指针来源
+r[redox.ub.task-entry]
 
 **原始诊断输出**
 
@@ -330,9 +329,8 @@ fn main() {
 }
 ```
 
-<a id="redox-ub-04"></a>
-
-### 04 relibc 的 pthread 布局检查读取未初始化字节
+### relibc 的 pthread 布局检查读取未初始化字节
+r[redox.ub.pthread]
 
 **原始诊断输出**
 
@@ -360,7 +358,7 @@ error[E0080]: constructing invalid value of type [u8; 24]: at [4], encountered u
 
 **问题解决**
 
-`relibc/src/header/bits_pthread/mod.rs` 中的宏改用常量断言，分别比较两种类型的 `size_of` 和 `align_of`。启用 `check_against_libc_crate` 时，对 libc 类型也做相同检查。这样保留了编译期布局检查，整个过程无需构造联合体值或读取其存储。
+[`relibc/src/header/bits_pthread/mod.rs`][pthread] 中的宏改用常量断言，分别比较两种类型的 `size_of` 和 `align_of`。启用 `check_against_libc_crate` 时，对 libc 类型也做相同检查。这样保留了编译期布局检查，整个过程无需构造联合体值或读取其存储。
 
 **最小 PoC**
 
@@ -388,15 +386,14 @@ const _: () = {
 cargo +nightly-2026-07-21 check --offline --locked --lib --target x86_64-unknown-redox -Zbuild-std=core,alloc
 ```
 
-原先被阻塞的 [KMiri 原始库路径](#redox-original-libc) 也已完成编译，`unistd/write` 和 `fcntl/create` 分别运行两轮并正常退出。
+原先被阻塞的 [KMiri 原始库路径](redox-userspace-support.md#r-redox.user.program.modes) 也已完成编译，`unistd/write` 和 `fcntl/create` 分别运行两轮并正常退出。
 
-<a id="redox-ub-05"></a>
-
-### 05 ftruncate 将未对齐的文件调用元数据借用为 u64 切片
+### ftruncate 将未对齐的文件调用元数据借用为 u64 切片
+r[redox.ub.fs-meta]
 
 **原始诊断**
 
-用户任务在 `unistd::ftruncate(fd, 100)` 中途停止。调用经过 relibc 的 Redox 平台实现和 `redox_rt::sys::std_fs_call_wo`，在 `StdFsCallMeta::deref` 构造切片时触发了 KMiri 的对齐检查。
+用户任务在 `unistd::ftruncate(fd, 100)` 中途停止。调用经过 relibc 的 Redox 平台实现和 [`redox_rt::sys::std_fs_call_wo`][std-fs]，在 `StdFsCallMeta::deref` 构造切片时触发了 KMiri 的对齐检查。
 
 <details><summary>展开完整原始诊断</summary>
 
@@ -408,7 +405,7 @@ cargo +nightly-2026-07-21 check --offline --locked --lib --target x86_64-unknown
 
 **原因**
 
-诊断中的 `relibc/syscall/src/data.rs` 是临时构建目录里的副本。`relibc/kmiri/prepare.py` 从 Redox 内核仓库的 `syscall/src` 复制源码。原有 `#[repr(C, packed)]` 只保证结构体按 1 字节对齐。即使两个参数的相对偏移都是 8 的倍数，结构体起始地址仍可能未对齐。把它转换为指针后调用 `slice::from_raw_parts` 构造 `&[u64]` 时就要求地址满足目标平台的对齐要求。可变切片有相同的约束。
+诊断中的 `relibc/syscall/src/data.rs` 是临时构建目录里的副本。[`relibc/kmiri/prepare.py`][setup] 从 Redox 内核仓库的 `syscall/src` 复制源码。原有 `#[repr(C, packed)]` 只保证结构体按 1 字节对齐。即使两个参数的相对偏移都是 8 的倍数，结构体起始地址仍可能未对齐。把它转换为指针后调用 `slice::from_raw_parts` 构造 `&[u64]` 时就要求地址满足目标平台的对齐要求。可变切片有相同的约束。
 
 **最小复现**
 
@@ -432,157 +429,17 @@ fn main() {
 
 **修复与复测**
 
-Redox 提交 `54bcd759` 将 `StdFsCallMeta` 改为 `#[repr(C)]`。已有的 7 个保留字节填满首个字，编译期断言检查结构体对齐与 `u64` 相同、总长 24 字节、两个参数偏移为 8 和 16。传输布局保持不变。
+Redox 提交 `54bcd759` 将 [`StdFsCallMeta`][metadata] 改为 `#[repr(C)]`。已有的 7 个保留字节填满首个字，编译期断言检查结构体对齐与 `u64` 相同、总长 24 字节、两个参数偏移为 8 和 16。传输布局保持不变。
 
-按下方[原始库命令](#redox-original-libc)串行复测。两个结果文件中 `Redox/syscall/src/data.rs` 的 SHA-256 均与修复提交一致。`ftruncate` 和 `fsync` 各通过两轮 L1 检查，每轮回收后均为 277 帧。两者共用文件调用元数据，只统计一处根因。
+按[原始库命令](redox-userspace-support.md#r-redox.user.program.modes)串行复测。两个结果文件中 [`Redox/syscall/src/data.rs`][metadata] 的 SHA-256 均与修复提交一致。`ftruncate` 和 `fsync` 各通过两轮 L1 检查，每轮回收后均为 277 帧。两者共用文件调用元数据，只统计一处根因。
 
 ## 上游同步后的回归
+r[redox.upstream]
 
 合并 `6875d39e` 后，调度器仅将允许进入用户态的任务加入运行队列。`boot` 的工作任务沿用内核入口，创建时声明可进入用户态。启动栈由空闲上下文持有。工作窃取测试曾报告三个 512 字节的浮点状态缓冲区泄漏。提交 `24535021` 让测试中的 AlignedBox 通过 System 成对申请和释放，保留内核分配器和泄漏检查。单核启动和 12 步用户脚本也已通过定向复测。
 
-## Rust 用户程序
-
-从聚合仓库进入 Redox 执行 `./kmiri.sh program`。临时 Cargo 清单加载 `user-programs/redox/console.rs` 和 `kmiri-user`，独立内核的构建依赖保持不变。引导页与脚本共用，但系统调用由 Rust 程序根据返回结果发起。程序读取元数据中的能力编号和描述符，使用打开操作返回的 fd 1 写入 13 字节。输出与 relibc 的 `tests/expected/unistd/write.stdout` 一致，关闭后写入返回 EBADF。时间写入未映射页、只读页及横跨 0x1ff8 的缓冲区均返回 EFAULT。能力计数保持不变，跨页复制在前一页留下了已写入的前缀。
-
-65535 是测试结束信号。分派器返回 ENOSYS 后，适配层调用原生 `exit_this_context`。BSP 回到空闲上下文，检查任务已正常终止、不在运行且已脱离地址空间，移除无父进程的引导任务并检查弱引用失效。再次启动同一程序，确认两次退出后占用帧数相等、唤醒列表为空，最后打印 `Redox program exit OK`。这里的观察者是 BSP，尚未执行用户态父进程的 wait。
-
-<a id="redox-original-libc"></a>
-
-### Rust 用户程序的执行模式
-
-同一个测试 ID 可以走两条路径。两者都启动 Redox 内核，由内核调度 Rust 用户任务。区别在于系统调用之前执行了哪些用户态代码。
-
-| 单项运行器参数 | 用户态调用路径 | 验证范围 |
-| --- | --- | --- |
-| `--libc syscall`（默认） | Rust 场景直接组织系统调用，部分复用 relibc 参数转换 | 内核分派、用户内存复制、文件或设备行为 |
-| `--libc original` | Rust 翻译入口调用 relibc 的 C ABI 函数，经 Redox 平台实现和 redox-rt 发起系统调用 | 在上述路径上增加实际经过的库代码，包括返回值转换和线程局部的 `errno` |
-
-`Redox/relibc/kmiri/prepare.py` 在临时构建目录中选择 Redox 平台代码，接入 KMiri 的运行时和系统调用传输层。
-`runtime.rs` 为当前用户执行流建立线程控制块（TCB）。文件场景还从内核提供的能力初始化文件描述符表和工作目录。
-目前每个测试进程使用一个 Rust 用户执行流。测试不加载上游 C 二进制，也不依赖发行版的动态加载器。
-翻译规则和等价性判据见 [Redox 测试适配](redox-tests.md)。
-
-在 `Redox` 目录下串行复现，使用包含用户态 TLS 支持的 KMiri。每项使用独立的新结果目录。
-
-```sh
-export MIRI="$(realpath ../kmiri/target/release/miri)"
-out=$(mktemp -d)
-python3 redox-os/scripts/kmiri-case.py relibc/unistd/write "$out/write" --libc original
-python3 redox-os/scripts/kmiri-case.py relibc/fcntl/create "$out/create" --libc original
-python3 redox-os/scripts/kmiri-case.py relibc/time/gettimeofday "$out/gettimeofday" --libc original
-python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate "$out/ftruncate" --libc original
-python3 redox-os/scripts/kmiri-case.py relibc/unistd/fsync "$out/fsync" --libc original
-```
-
-查看各目录的 `console.log` 和 `result.json`。运行器按两次退出划分日志，逐轮检查库入口标记、系统调用轨迹和适用的标准输出样本。
-`write` 走内核 debug scheme，`create` 还要启动独立的 RedoxFS 服务，创建文件、写入、关闭、重开并核对内容和 EOF。
-`gettimeofday` 在对齐修复前已通过两轮 L1 检查，每轮经过时间查询、printf 和 Redox 写入入口。
-`ftruncate` 验证按描述符和路径扩展到 100 字节、短读、EOF 和只读拒绝。`fsync` 重建上游 example_dir 中的空文件，每轮检查一次同步调用和重新打开后的文件内容。
-两轮执行成功只证明这些断言通过。判定与上游测试等价时，还需核对输入、前置条件和断言。
-
-<a id="redox-write"></a>
-
-## 示例：KMiri 如何解释执行 unistd/write
-
-一次 `write` 在同一 KMiri 实例内跨越用户态和内核态。**用户程序和内核都执行 Rust MIR。KMiri 在系统调用处暂停用户程序，把请求交给内核，再把内核的结果送回原调用点。** 下图对应实测的 x86-64 路径。
-
-```mermaid
-sequenceDiagram
-    participant U as Rust 用户测试
-    participant L as relibc 与 redox-rt
-    participant M as KMiri
-    participant K as Redox 内核
-    participant D as Debug scheme
-    K->>M: kern_miri_user_step
-    M->>U: 运行用户任务
-    rect rgb(225, 239, 255)
-        Note over U,L: 用户态
-        U->>L: unistd::write(1, buf, 13)
-        L->>L: Sys::write → posix_write
-        L->>L: 复制 13 字节到用户地址 0x1700
-        L->>M: kern_miri_u_call(SYS_WRITE, args, ret)
-    end
-    M->>M: 暂停用户执行流，保存返回位置
-    M-->>K: user_step 返回系统调用事件
-    rect rgb(222, 245, 229)
-        Note over K,D: 内核态
-        K->>K: dispatch_user_call → __inner_syscall_instruction
-        K->>K: SYS_WRITE → sys_write，查找 fd 1
-        K->>D: kwrite 读取用户缓冲区
-        D-->>K: 输出 Hello World! 和换行，返回 13
-    end
-    K->>M: 写入返回值，再次调用 user_step
-    M-->>L: 恢复原用户执行流，返回 13
-    L-->>U: write 返回 13，断言通过
-```
-
-### 从用户指针到内核读缓冲区
-
-`user-programs/redox/console.rs` 先检查新任务的 fd 1 尚未打开，再从 debug 根能力打开 fd 1。
-`user-programs/redox/original.rs` 在 `with_runtime` 中执行以下测试主体。
-
-```rust,ignore
-let msg = b"Hello World!\n";
-let send = || unsafe { unistd::write(1, msg.as_ptr().cast(), msg.len()) };
-assert_eq!(send(), 13);
-assert_eq!(kmiri_user::syscall(::syscall::SYS_CLOSE, &[1]), 0);
-assert_eq!(send(), -1);
-assert_eq!(relibc::platform::ERRNO.get(), ::syscall::EBADF);
-```
-
-两次 `send()` 都经过 relibc 的 `header/unistd/mod.rs`。它从指针和长度构造切片，调用 Redox 的 `Sys::write`，
-再经 `calls::write` 和 `redox_rt::sys::posix_write` 进入传输层。中间的关闭操作直接发出 `SYS_CLOSE`，本例不验证 libc 的 `close`。
-
-```mermaid
-flowchart TB
-    A["用户态 MIR 中的字节数组（13 字节）"]
-    B["transport.rs 用 UPtr 逐字节写入"]
-    C["当前任务的 Redox 用户映射 0x1700 至 0x170c"]
-    D["内核构造 UserSlice::ro 并交给 sys_write"]
-    E["debug scheme 从用户映射复制数据并输出"]
-    A --> B --> C
-    B -->|"SYS_WRITE，fd 1，地址 0x1700，长度 13"| D
-    D --> E
-    C -->|"用户数据"| E
-```
-
-内核收到的是映射页中的地址。原始 Rust 指针只在用户侧用于构造切片。
-`Redox/relibc/kmiri/transport.rs` 为输入保留 `[0x1700, 0x2000)`，超出容量时先返回 `E2BIG`。
-因此本例覆盖了库内切片构造、显式复制和内核读取，尚未验证任意用户指针直接跨越系统调用边界的行为。
-
-### 系统调用怎样交回控制权
-
-| 步骤 | 实现位置 | 本例中的状态变化 |
-| --- | --- | --- |
-| 暂停用户态 | `kmiri/src/shims/kmiri_user_flow.rs` | `user_call` 保存待返回的调用，以 `Event::Syscall` 交出调用号和六个参数 |
-| 回到内核 | `Redox/src/startup/memory/kmiri/user.rs` | `kern_miri_user_step` 返回，内核从 `entry.words` 取参数并调用 `dispatch_user_call` |
-| 填写寄存器现场 | `Redox/src/arch/x86_64/mod.rs` | RAX 放调用号，RDI、RSI、RDX 分别放 1、0x1700、13，调用 `__inner_syscall_instruction` |
-| 处理写入 | `Redox/src/syscall/mod.rs`、`syscall/fs.rs`、`scheme/debug.rs` | 分派 `SYS_WRITE`，查描述符并调用对应 scheme 的 `kwrite` |
-| 恢复用户态 | `user.rs` 和 KMiri 用户执行流 | 从 RAX 取回结果，写入 `position.values[0]`，下次 `kern_miri_user_step` 恢复原调用 |
-
-AArch64 的 `dispatch_user_call` 使用 X8 和 X0～X5，调用 `interrupt::exception::svc`，从 X0 取回结果。
-这两种适配都由解释器交接执行上下文，跳过硬件陷入和异常返回指令。本次日志只验证了 x86-64 路径。
-
-### 对照日志检查成功与失败
-
-下面摘录第一轮中打开 fd 1 之后的调用。十进制调用号 553648132 表示 `SYS_WRITE`，536870918 表示 `SYS_CLOSE`。
-
-```text
-[kmiri user] flow 0: syscall 553648132(0x1, 0x1700, 0xd, 0x0, 0x0, 0x0)
-Hello World!
-[kmiri user] flow 0: 553648132 returned 13
-[kmiri user] flow 0: syscall 536870918(0x1, 0x0, 0x0, 0x0, 0x0, 0x0)
-[kmiri user] flow 0: 536870918 returned 0
-[kmiri user] flow 0: syscall 553648132(0x1, 0x1700, 0xd, 0x0, 0x0, 0x0)
-[kmiri user] flow 0: 553648132 returned -9
-```
-
-第一次写入输出 13 字节，含末尾换行。关闭 fd 1 后，同样的参数得到内核返回值 `-9`。
-传输层的 `Error::demux` 将其还原为 `EBADF`，relibc 的 `or_minus_one_errno()` 设置线程局部的 `errno`，向测试返回 `-1`。
-这两个返回值分别来自系统调用边界和 libc 接口。两轮任务均正常退出，退出后占用帧数均为 277。
-回归判据是两轮计数一致，277 只是本次观测值。
-
 ## 移植审计
+r[redox.audit]
 
 在聚合仓库执行 `python3 tool/port-neutral.py --kernel redox` 和
 `python3 tool/port-audit.py --kernel redox`。系统调用寄存器转换已移入各架构模块，
@@ -590,65 +447,13 @@ Hello World!
 `6875d39e` 统计，因此也包括本轮之前的 RMM 示例改动。审计检查源码边界，
 无法证明原生硬件运行等价。
 
-#### 跨地址空间的 scheme 请求
-
-`./kmiri.sh program scheme/ipc` 将服务和客户端放在不同的 Redox 上下文中。服务端取得根描述符后发出 65534，原分派器返回 ENOSYS，测试入口再创建客户端，转交 fd 2，并在独立地址空间映射一页。客户端入口为 0x1050。它没有首进程的全局能力表。每个上下文各自调用 65535 退出。BSP 逐个检查任务状态和弱引用，最后比较两轮占用帧数。
-
-最初给两个任务都运行完整的 usermode_bootstrap，退出时在 src/scheme/mod.rs 触发 `assertion failed: scheme.is_some()`。重复创建的管理能力都指向 ID 0，第二次关闭时该项已经被移除。现在只复用页映射步骤。这个断言来自内核，KMiri 没有报告 UB。
-
-#### 内核与 RedoxFS 的分步重放
-
-在 Redox 目录用下面三条命令复现同一个文件场景。前一条成功后再运行下一条，日志保存在新建的临时目录中。
-
-```bash
-logs=$(mktemp -d)
-./kmiri.sh program scheme/record > "$logs/requests.log" &&
-    ./redoxfs/kmiri.sh replay "$logs/requests.log" > "$logs/replies.log" &&
-    ./kmiri.sh program scheme/replies "$logs/replies.log" > "$logs/client.log"
-```
-
-| 步骤 | 输入与检查 |
-| --- | --- |
-| 记录 | 引导两个独立的用户上下文。服务端从内核套接字读出 Sqe，在应答前复制路径或写入字节，清零地址字段。两轮共 14 条 SQE 记录。 |
-| 文件服务 | 每轮使用新的 RedoxFS 内存盘，以实际分配的句柄重放七条请求。四条应答各含 16 字节 Cqe 和 5 字节输出区。仅 Read 带回数据。两轮结果一致才输出一行 REDOXFS_CQES。 |
-| 应答 | 重新引导 Redox。服务端逐项核对路径、打开标志、tag、操作码、长度和偏移，通过套接字写回原始 Cqe。读请求另将五字节输出写入本轮映射。客户端独立检查系统调用结果及读回内容。 |
-
-这是固定负载的离线协议验证。两次内核启动之间只传递数据，不共享地址空间或磁盘。服务端运行时没有挂载 RedoxFS，不能据此判断在线服务的并发处理、进程凭据查询或磁盘驱动行为。
-
-### 在线文件服务
-
-在 Redox 目录运行 `./kmiri.sh program scheme/live`。默认构建相邻 kmiri 仓库的 release 解释器，可用 MIRI 指定已有二进制。临时 Cargo 清单从 RedoxFS 的锁文件开始解析，离线使用本机已缓存的依赖。机器内存为 256 MiB，每个 Rust 执行流使用 8 MiB 私有栈。服务使用 8 MiB DiskMemory 和固定时间。用户缓冲区仍通过 Redox 映射传递。此场景不启动发行版、进程管理器或 FUSE，不支持需要外部凭据服务的请求。
-
-`./kmiri.sh program scheme/live-offsets` 以不同身份启动两名读者，检查权限拒绝与独立偏移。成功时两轮共退出六个任务。这里的读写使用 relibc 平台参数转换和 kmiri-user 地址复制。
-
-### 通过 RedoxFS 运行 relibc 文件测试
-
-以下命令和判据对应默认的 `--libc syscall` 对照路径。原始库路径见[执行模式](#redox-original-libc)。在 `Redox` 目录串行运行所选用例，每次指定一个尚不存在的结果目录。
-
-```sh
-python3 redox-os/scripts/kmiri-case.py relibc/unistd/dup /tmp/redox-dup
-python3 redox-os/scripts/kmiri-case.py relibc/fcntl/create /tmp/redox-create
-python3 redox-os/scripts/kmiri-case.py relibc/unistd/fsync /tmp/redox-fsync
-python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftruncate
-```
-
-其中 `fsync` 和 `ftruncate` 通过 `SYS_CALL` 传入 `STD_FS` 元数据。内核将请求转发给独立地址空间中的 RedoxFS，
-服务使用原有的 `FileScheme` 和文件资源实现。每项均检查打开、操作、关闭、重开、读回和 EOF。
-单项运行器将服务依赖、构建输入摘要和两轮退出结果写入 `result.json`，系统调用轨迹保存在 `console.log`。
-
-- `dup` 通过 `SYS_DUP_INTO` 将描述符 4 复制到 5。读出 `a` 并关闭 4 后，5 接着读出 `b`。随后将重开的文件复制到空闲的描述符 1，写入 `hello fd 4`，重开验证内容。目标编号由客户端指定，未验证 relibc 自动选取空闲编号、替换已有标准输出或上游 printf 输出。
-- `create` 以只写、创建、截断标志和 0755 模式打开 `create.out`，写入上游的 13 字节并关闭。额外以只读方式重开，逐字节核对内容和 EOF。
-- `fsync` 在测试卷创建并写入 `sync`，以此替代上游的预置文件。以读写方式重开，同步返回 0，关闭后读回 `redox`。内存盘上的重新打开不能证明断电持久性。
-- `ftruncate` 创建 `ftruncate.out`，按描述符扩展到 100 字节。关闭后按路径重新打开并再次设置长度，模拟上游的 `truncate(path, 100)`。请求读取 101 字节时只返回 100 个零字节，末尾哨兵不变。用只读描述符截断返回 EBADF。
-
-### AArch64 引导
-
-在 Redox 下用 `./kmiri.sh arm-boot` 检查页映射、堆和调度，用 `./kmiri.sh arm-user` 检查用户态引导与系统调用。再运行 `./kmiri.sh arm-console` 检查 Rust 控制台程序两轮退出和回收。三个入口均使用单核，和上表中的 5 项 AArch64 解析单测分开计数。原生构建可用 `cargo check --locked -Zbuild-std=core,alloc --bin kernel --target aarch64-unknown-linux-gnu` 检查。
-
-### 块设备
-
-`./kmiri.sh block` 只在命令行标记为 block 时执行。成功日志依次包含 `Redox block cancellation OK`、`Redox block IRQ and IOERR OK` 和 `Redox block DMA released`。磁盘由解释器初始化，测试不读写宿主块设备。
-
-### 在线断开
-
-`./kmiri.sh program scheme/live-disconnect` 在收到 OpenAt 后关闭套接字。查看客户端的三次返回值，依次为 −19、−9、−19。只有服务和客户端都正常退出、两轮资源计数一致时，才会显示 `Redox program exit OK`。
+[acid]: https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/main.rs
+[config]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/config/auto-test.toml
+[manifest]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/tests/Makefile.kmiri.mk
+[metadata]: https://github.com/KMiri-rs/Redox/blob/54bcd759a51fb3c75d44975ef298ef7bff73127d/syscall/src/data.rs#L180-L226
+[pthread]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/header/bits_pthread/mod.rs
+[recipe]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/recipes/tests/os-test-bins/recipe.toml
+[runner]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/scripts/kmiri-case.py
+[setup]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/kmiri/prepare.py
+[sortix]: https://gitlab.com/sortix/os-test/-/tree/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134
+[std-fs]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/redox-rt/src/sys.rs#L861-L870
