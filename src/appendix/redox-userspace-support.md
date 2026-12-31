@@ -498,12 +498,28 @@ r[redox.user.library.coverage]
 | `relibc/unistd/fsync`、`relibc/unistd/ftruncate` | 经在线 RedoxFS 同步或改变文件长度，重开检查数据和 EOF | L1 |
 | `relibc/unistd/dup` | [文件客户端][file]用 `dup` 自动分配 fd 5，核对共享偏移和上游输出。用 `dup2` 替换已打开的 fd 1，刷新 `printf` 输出后重开文件读回 `hello fd 4` | L1 |
 | `relibc/sys_mman/mmap` | [映射测试][mapping]调用原始 `getpagesize`、`mmap`、`madvise`、`rand` 和 `munmap`，核对页大小和八行进度输出，解除中间页后检查两个相邻页 | L1 |
-| `relibc/unistd/pipe` | [父子任务][pipe-library]执行原始管道、读写、关闭和打印函数。子任务由引导代码创建并继承描述符，没有执行上游的 `fork` | L3 |
+| `relibc/unistd/pipe` | [父子任务][pipe-library]调用管道、[单线程 fork](#r-redox.user.fork)、读写、关闭和打印函数，核对父子返回值、消息和 EOF | L1 |
 | `acid/efault` | [ACID 原测试][acid-raw]直接用 `syscall3` 传入无效地址。检查 `actual_path = redox_syscall` 和同一执行流返回的 `-14` | raw-abi，单列 |
 
 **为什么要保留原始调用边界？** [时钟与非法地址入口][extra-programs]都由 Rust 执行。时钟测试把有效的 `timespec` 交给 relibc，传输层取回内核写入的秒和纳秒。ACID 则把 `0xdeadbeef` 和 `0xfeedface` 作为整数交给 [Redox syscall 传输层][raw-transport]。若先经过 `unistd::write`，它会在内核检查地址前构造无效的 Rust 切片，改变测试要验证的行为。
 
 **映射测试还暴露了运行环境的差异。** Redox 的 `madvise` 当前只记录尚未实现的提示并返回成功。初次执行时，日志库读取了内核的全局日志过滤器，KMiri 拒绝这次跨域访问。现在[临时构建副本][setup]把该提示交给用户态日志接口，并为每个用户执行流独立保存随机数生成器及其采样状态。测例可以继续执行，也保留了原提示。这项结果不代表内核实现了 `madvise` 的内存策略。
+
+### 管道测试如何从同一个 fork 调用点返回两次
+r[redox.user.fork]
+
+[上游 pipe.c][pipe-source] 在创建管道后调用一次 `fork()`。子进程关闭读端，写出 `Hello World!` 并关闭写端。父进程关闭写端，申请读取 19 字节，检查长度、内容并打印。两条分支各自退出，程序没有调用 `wait`。
+
+用 `--libc syscall` 运行时，测试通过内部请求 `0xfffe` 启动预先登记的子程序，给它一份继承的文件表。这个版本也能输出正确的消息，却无法检查 `fork` 的返回路径。换成 `--libc original` 后，[Rust 翻译入口][pipe-library]把子分支写成闭包，只携带描述符编号和用户地址。运行过程如下。
+
+1. **保存调用点。** [运行时][fork-runtime]登记一次性的子分支，再调用 `unistd::fork`。Redox 平台实现进入 `redox_rt::proc::fork_impl`，保存信号掩码。[临时构建副本][fork-build]在原本调用汇编包装函数的位置发出内部请求 `0xfffd`。这两个请求号仅供 KMiri 引导环境使用。
+2. **复制内核状态。** [引导代码][fork-kernel]复制描述符表，父子可以独立关闭各自的描述符，底层仍指向同一管道。Redox 用 `AddrSpaceWrapper::try_clone` 建立写时复制映射，给子任务设置父任务保存的程序位置和栈指针，再将子任务加入调度队列。引导环境以子任务的调试编号作为返回给父任务的正 PID。
+3. **区分两次返回。** [KMiri][fork-flow]核对恢复位置和返回值。子任务在同一调用点以零恢复时才进入登记的闭包。它重新取得文件表访问句柄，恢复信号掩码和 errno，执行 relibc 的子分支返回逻辑。父执行流收到正 PID，继续执行父分支。两条执行流各有自己的解释器栈。
+4. **核对隔离与通信。** 父任务在 fork 前向用户地址 `0x1200` 写入 `0x1234`。子任务读到原值，将其改为 `0x5678` 并读回，再向 fd 4 写入 12 字节。父任务从 fd 3 读到消息，再读得到 EOF，此时标记仍为 `0x1234`。这同时检查了私有页隔离和最后一个写端的关闭。
+
+一次两轮运行中，父执行流 0 和 2 分别收到 PID 3 和 5，子执行流 1 和 3 分别写入管道。每轮回收后均剩 277 帧。[运行器][fork-audit]按轮核对返回 PID 和正常退出的任务号，区分子任务的管道写入和父任务的标准输出，并拒绝出现旧请求 `0xfffe` 的日志。编号可以变化。
+
+L1 只表示保留了这个管道用例的判据。这里由引导代码承担单线程进程创建，未运行用户态进程管理器。显式子分支替代了原生栈复制，运行时只重建所需的线程局部状态。这个结果不能推及任意私有堆对象、已注册的 `pthread_atfork` 回调或多线程程序。
 
 ### 复现原始库测试并检查执行证据
 r[redox.user.evidence]
@@ -600,10 +616,10 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 
 [arm]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/arch/aarch64/mod.rs#L105-L117
 [call]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L853-L881
-[console]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/console.rs
+[console]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6c5ce2c3cd9573019af15016c75a10eeabe6f3/user-programs/redox/console.rs
 [debug]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/scheme/debug.rs#L169-L188
 [dispatch]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/syscall/mod.rs
-[enter]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/user.rs#L71-L141
+[enter]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/src/startup/memory/kmiri/user.rs#L71-L148
 [expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/write.stdout
 [flow]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L1-L43
 [file]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L171-L277
@@ -614,11 +630,11 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 [pal]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/redox/mod.rs#L1969-L1973
 [posix]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L59-L70
 [resource]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/resource.rs
-[run]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/kmiri.sh
-[runner]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/scripts/kmiri-case.py
-[runtime]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/runtime.rs
+[run]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/kmiri.sh
+[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
+[runtime]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/runtime.rs
 [script]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/kmiri-user.toml
-[setup]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/prepare.py
+[setup]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/prepare.py
 [std-fs]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L861-L870
 [steps]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user.rs#L600-L710
 [transport]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L1-L29
@@ -641,7 +657,13 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 [program-build]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/build.rs#L82-L87
 [transport-read]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L29-L37
 [mapping]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L57-L116
-[pipe-library]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L279-L321
+[pipe-library]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6c5ce2c3cd9573019af15016c75a10eeabe6f3/user-programs/redox/original.rs#L279-L325
 [extra-programs]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L38-L55
 [acid-raw]: https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/memory.rs
 [raw-transport]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L110-L129
+[pipe-source]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/tests/unistd/pipe.c
+[fork-runtime]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/runtime.rs#L71-L100
+[fork-build]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/prepare.py#L60-L87
+[fork-kernel]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/src/startup/memory/kmiri/user.rs#L160-L195
+[fork-flow]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L364-L391
+[fork-audit]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py#L65-L85

@@ -24,7 +24,7 @@ r[redox.tests.levels]
 上游纯库测试若无需进入内核，另行统计。
 
 [Redox 适配总表](redox.md)中最初记录的 10 个 Rust 场景采用较宽的统计口径。
-[按执行路径复核](redox-userspace-support.md#r-redox.user.library.coverage)后，8 项为 L1，1 项为 L3，另有 1 项是 ACID 原始 syscall 接口验证。运行器的 `Rust equivalent` 标签仅说明使用了 Rust 测试入口，等级见 `audit_level`。
+[按执行路径复核](redox-userspace-support.md#r-redox.user.library.coverage)后，9 项为 L1，其中 [管道测试](redox-userspace-support.md#r-redox.user.fork)按 `pipe.c` 的判据评定，另有 1 项是 ACID 原始 syscall 接口验证。运行器的 `Rust equivalent` 标签仅说明使用了 Rust 测试入口，等级见 `audit_level`。
 
 ## 转换与审查清单
 r[redox.tests.checklist]
@@ -191,20 +191,20 @@ r[redox.tests.libc.audit]
   `Redox program exit OK`，也不得记为 L1。完成审计后再更新[路线图](redox-roadmap.md)和总表。
 
 [calls]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/redox/calls.rs
-[console]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/console.rs
+[console]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6c5ce2c3cd9573019af15016c75a10eeabe6f3/user-programs/redox/console.rs
 [create-c]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/fcntl/create.c
 [dup-c]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/unistd/dup.c
 [dup-expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/dup.stdout
-[enter]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/user.rs#L71-L141
+[enter]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/src/startup/memory/kmiri/user.rs#L71-L148
 [errno]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/error.rs
 [expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/write.stdout
 [ipc]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/ipc.rs
 [lib]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/lib.rs
 [pipe-expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/pipe.stdout
 [platform]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/mod.rs
-[runner]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/scripts/kmiri-case.py
+[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
 [user]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/kmiri-user/src/lib.rs
 
 [original-file]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L186-L211
-[prepare]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/prepare.py#L128-L130
+[prepare]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/prepare.py#L156-L158
 [original-dup]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L216-L247
