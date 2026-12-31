@@ -5,6 +5,8 @@ r[redox.tests.overview]
 这样 KMiri 可以检查 C ABI 入口的裸指针访问、参数转换、errno 处理、描述符管理以及内核中的内存访问。
 直接发起系统调用也能验证内核行为，但无法据此判断被绕过的 relibc 代码是否正确。
 
+**先确认实际执行了哪份测试。** 上游文件未改动、Rust 测试主体可复用、原始库函数得到执行，是三个独立的判断。记录时分别列出测试入口、替换的依赖和保留的断言。可对照 [`write.c` 的逐项分析](redox-userspace-support.md#r-redox.user.port.upstream)。TOML 重放可以验证内核请求，但不执行 Rust 测试函数，也不能按下面的 L2 计入 Rust 翻译数量。
+
 ## 如何判定适配等级
 r[redox.tests.levels]
 
@@ -59,7 +61,7 @@ assert_eq!(close(fd), 0);
 ```
 
 当前 [`user-programs/redox/ipc.rs`][ipc] 通过 `SYS_OPENAT_INTO2` 创建文件，额外重开并核对内容和 EOF。
-这些断言加强了文件系统验证，但没有执行 relibc 的 `creat` 入口。要达到 L1，还要接入原始库调用并核对上游期望的空标准输出。
+这些断言加强了文件系统验证，但没有执行 relibc 的 `creat` 入口。另一路 [Rust 翻译入口][original-file] 已调用原始 relibc 的 `creat`。判定 L1 时仍需逐项核对上游检查和预期的空标准输出。
 
 ## 测例：描述符复制
 r[redox.tests.dup]
@@ -96,7 +98,7 @@ r[redox.tests.libc.paths]
 
 [`user-programs/redox/console.rs`][console] 通过 `#[path]` 引入 [`src/platform/redox/calls.rs`][calls]，
 向 `calls::write` 传入复制字节并发起系统调用的闭包。这段代码复用了描述符转换。
-目标调用链如下，箭头右侧的文件用于定位需要保留的实现。
+切换到 `--libc original` 后，[实际的写入路径](redox-userspace-support.md#r-redox.user.write.buffer)如下。
 
 ```text
 Rust 翻译的 tests/unistd/write.c
@@ -116,9 +118,7 @@ Rust 翻译的 tests/unistd/write.c
 ### 让解释器加载同一份 Rust 实现
 r[redox.tests.libc.build]
 
-1. 先在 `user-programs/redox/live` 使用的依赖图中做单入口编译探针。relibc 当前只产出
-   `staticlib`，计划增加供 KMiri 使用的 Rust 库入口，提供可解释的 MIR。原生构建继续提供原来的 C 库。
-   探针从 Rust 模块路径引用真实的 `extern "C" fn`，不通过宿主动态链接解析同名函数。
+1. [`prepare.py`][prepare] 在临时副本中把 relibc 的库类型从 `staticlib` 改成 `rlib`，供用户测试通过 Rust 模块路径调用实际的 `extern "C" fn`。常规构建清单保留原来的 C 库输出。
 2. 当前运行器使用 `x86_64-unknown-linux-gnu`。在专用构建配置中显式选择 Redox 平台模块，
    启用 `redox-rt`、`redox_syscall` 等相应依赖，排除 Linux 系统调用后端。
    核对实际依赖版本、常量、类型布局与内核使用的 ABI。不要给整个依赖图伪造 `target_os`。
@@ -204,3 +204,6 @@ r[redox.tests.libc.audit]
 [platform]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/src/platform/mod.rs
 [runner]: https://github.com/KMiri-rs/redox-os/blob/d95cd81a7bfd73b376df7d6e247a4dc2596a20ec/scripts/kmiri-case.py
 [user]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/kmiri-user/src/lib.rs
+
+[original-file]: https://github.com/TongmingLAIC/KMiri-rs/blob/a2ac3a989440c8a0b2499a77ab521741519c7e9a/user-programs/redox/original.rs#L143-L168
+[prepare]: https://github.com/KMiri-rs/relibc/blob/14b132be4a6c2cc7789d3d0e004b0383e89825f2/kmiri/prepare.py#L116-L118

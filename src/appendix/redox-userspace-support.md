@@ -114,6 +114,85 @@ r[redox.user.port]
 | 结果判定 | 每一步的 `expect` 检查固定返回值，启动脚本检查输出 | Rust 代码按实际返回值分支并断言。运行器还可核对标准输出、调用路径和退出次数 |
 | 新增测例时的内核改动 | 已支持的调用沿用原分派器 | 同样复用原分派器。只有需要新的入口事件或任务初始化方式时，才需要检查内核适配层 |
 
+### 原测试的哪些行还能执行
+r[redox.user.port.source]
+
+**直接解释 Rust MIR 仍可能需要改测试源码。** 先区分两件事。上游文件可以保持不动，但如果运行的是另写的 TOML 或 Rust 翻译入口，就没有执行那个上游文件。要判断保留了什么，应当从实际登记的入口往下看，直到进入内核。
+
+假设已有一个 Rust 测试，环境已经打开 fd 1。下面的 `write` 和 `close` 表示原测试依赖的封装，失败时返回正的错误号。这是为了对照改动而写的示例，仓库中的上游 C 测例见[下文](#r-redox.user.port.upstream)。
+
+```rust,ignore
+fn test_write() {
+    let msg = b"Hello";
+    assert_eq!(write(1, msg).unwrap(), 5);
+    close(1).unwrap();
+    assert_eq!(write(1, msg).unwrap_err(), EBADF);
+}
+```
+
+**方式一，重放请求。** 把上面四行改写为以下步骤。假设用户页可写，且 fd 1 已在前序步骤打开。这段示意没有包含引导和退出步骤，不能直接替换仓库中的完整脚本。
+
+```toml
+[[user.step]]
+write = "0x1200"
+data = "Hello"
+
+[[user.step]]
+nr = 0x21000004
+args = ["1", "0x1200", "5"]
+expect = "5"
+
+[[user.step]]
+nr = 0x20000006
+args = ["1"]
+expect = "0"
+
+[[user.step]]
+nr = 0x21000004
+args = ["1", "0x1200", "5"]
+expect = "-9"
+```
+
+这里的 `write = "0x1200"` 只准备内存。两个 `nr = 0x21000004` 才请求写入。原函数里的局部变量、`unwrap_err()` 和错误转换都不会执行。即使上游后来改成遇到短写就循环重试，这份脚本仍只会检查固定序列，需要人工同步改动。
+
+**方式二，解释 Rust 函数。** 可以把依赖替换放在测试函数中，也可以集中放进库。两种接法都保留 Rust 的执行顺序，区别在于用户态的哪一层负责把参数交给内核。
+
+| 原测试的操作 | Rust 直接调用系统调用 | Rust 调用已适配的 relibc |
+| --- | --- | --- |
+| `let msg = b"Hello"` | 保留。另用 `UPtr` 将 5 字节存到用户映射 | 保留。把指针和长度传给 `unistd::write`，由库内传输层复制 |
+| 第一次 `write` | 传 fd、用户地址和长度给 `syscall`，检查结果为 5 | 调用 C ABI 入口，检查返回值为 5 |
+| `close(1)` | 发出 `SYS_CLOSE`，检查返回 0 | 可以调用已接入的库函数。当前 [`write` 测例][original]仍直接发出 `SYS_CLOSE` |
+| 再次写入并取出错误 | 原始系统调用返回 `-9`。使用 `Error::demux` 包装后可检查正的 `EBADF` | 检查函数返回 `-1`，再单独读取当前用户线程的 `errno` 并检查 `EBADF` |
+
+如果提供与原测试同签名、同错误语义的 Rust 封装，上面 `test_write` 的函数体就可以原样复用，改动集中在封装和入口注册。若直接把 `write` 换成 C ABI 函数，就必须一起改参数和断言。只把期望值从 `-9` 改成 `-1` 会漏掉对具体错误的检查。
+
+### 仓库中的 write 测试保留了什么
+r[redox.user.port.upstream]
+
+上游 [`tests/unistd/write.c`][write-c] 的测试主体只有一次写入和一次失败检查。
+
+```c
+int main(void) {
+    int written = write(STDOUT_FILENO, "Hello World!\n", 13);
+    ERROR_IF(write, written, == -1);
+}
+```
+
+两条 Rust 路径都把 C 的 `main` 换成注册过的 Rust 函数，保留 fd 1、13 个输入字节和[上游期望输出][expected]。测试环境从 debug 根能力打开 fd 1。检查写满 13 字节比上游的失败检查更严格，关闭后重试是额外的错误路径。
+
+- [系统调用对照版本][console]保留 Rust 的切片、循环和断言，通过 `calls::write` 复用描述符转换，再由闭包把数据写到 `0x1200`。它没有调用 `unistd::write`。
+- [原始库版本][original]把 Rust 字节串传给 `unistd::write`。用户测试看不到传输层选择的 `0x1700`，仍需用 `with_runtime` 建立运行环境。这里的 `original` 指实际调用的 relibc 实现。上游 C 的 `main` 和 `ERROR_IF` 宏都没有被执行。
+- [仓库的 TOML 脚本](#r-redox.user.script.console)用 fd 3 写入 17 字节。它验证控制台系统调用，不能计为这份上游测试通过。
+
+这一区别会改变能发现的问题。[文件截断测例](#r-redox.user.truncate)在用户库里把元数据借用为 `&[u64]` 时触发了对齐诊断。重放已经准备好的参数时，KMiri 看不到那次借用。直接调用系统调用的 Rust 版本也只检查它实际执行的参数构造代码。
+
+### 怎样逐步减少对原测试的修改
+r[redox.user.port.reuse]
+
+先把测试函数和环境准备分开。纯计算、循环、分支和与平台无关的断言通常可以保留。把打开描述符、建立工作目录和初始化线程状态放在入口，把用户缓冲区复制和错误转换放进可复用的封装。新测例可以先用直接调用核对内核行为，再用原始库路径检查封装是否正确。两条路径的结果应按[上游判据](redox-tests.md#r-redox.tests.levels)分别核对。
+
+仍需逐项检查原测试依赖。例如原函数若使用 `std::fs::write`，仅注册入口并不会让标准库自动经由当前 Redox 传输层打开文件。要保持该调用原样，运行环境还要支持对应的标准库后端、进程初始化和文件系统服务。当前端口没有提供任意 Rust 测试源码零修改运行的保证。
+
 ### 第一次接入 Rust 用户程序时增加了什么
 r[redox.user.port.infrastructure]
 
@@ -123,7 +202,7 @@ r[redox.user.port.infrastructure]
 2. **登记用户入口。** [`user::register`][enter] 调用 `kmiri_user::start(redox_console::main)`。需要配对任务时，它还用 `executable` 把客户端函数登记到另一个入口地址。调度器选中任务后，仍从同一个 [`enter` 循环](#r-redox.user.entry)出发。
 3. **把用户操作交给解释器。** [`kmiri-user` 的公共接口][user]把系统调用参数补齐到六个字。[KMiri 后端][program-backend]通过 `kern_miri_u_call` 暂停用户函数，通过 `kern_miri_u_load` 和 `kern_miri_u_store` 访问用户映射。内核处理完调用后，用户函数从原调用点取得返回值。测试代码无需自行保存寄存器或切换页表。
 
-### 把同一次 write 从脚本改成 Rust
+### 把控制台脚本的 17 字节写入改成 Rust
 r[redox.user.port.example]
 
 以下对照保持 fd、地址和内容相同。假设前一步已在当前任务打开 fd 3。脚本中的两步先准备内存，再请求写入。完整的打开和关闭步骤见[控制台重放测例](#r-redox.user.script.console)。
