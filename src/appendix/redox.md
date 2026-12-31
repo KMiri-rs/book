@@ -42,8 +42,8 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 
 ## 新增子模块的测例与 UB 分布
 
-三个子模块的已运行场景共发现 **0 处新增运行时 UB**。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#redox-ub-04)**。
-它在测试启动前就阻止了编译，因此只计入适配阶段统计，不归到某个系统测试名下。
+运行原始 relibc 的 `unistd/ftruncate` 首次暴露 **1 处[运行时 UB](#redox-ub-05)**，根因位于内核仓库的共享 syscall 库。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#redox-ub-04)**。
+常量求值错误在测试启动前就阻止了编译，因此只计入适配阶段统计，不归到某个系统测试名下。
 
 ### 经过 Redox 内核的系统测试
 
@@ -53,11 +53,11 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 | 测试套件 | 清单总数 | 编译与命名空间检查 | 运行时候选 | 原件跑通 | 等价跑通 | 等价数 / 清单总数 | 等价数 / 运行时候选 | 新增 UB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | ACID | 49 | 0 | 49 | 0 | 1 | 2.041% | 2.041% | 0 |
-| relibc-tests | 316 | 0 | 316 | 0 | 8 | 2.532% | 2.532% | 0 |
+| relibc-tests | 316 | 0 | 316 | 0 | 8 | 2.532% | 2.532% | 1 |
 | Sortix os-test | 6,088 | 3,917 | 2,171 | 0 | 1 | 0.016% | 0.046% | 0 |
-| **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **0** |
+| **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **1** |
 
-其中 relibc 的 8 个等价场景已有 **2 个**通过[原始 Rust 库实现](#redox-original-libc)运行两轮，分别是 `unistd/write` 和 `fcntl/create`。这两项沿用 Rust 翻译入口，仍计在原来的 8 项内。上游 C 原件和测试等价性审计另计。
+其中 relibc 的 8 个等价场景已有 **5 个**通过[原始 Rust 库实现](#redox-original-libc)运行两轮，分别是 `unistd/write`、`fcntl/create`、`time/gettimeofday`、`unistd/ftruncate` 和 `unistd/fsync`。这五项沿用 Rust 翻译入口，仍计在原来的 8 项内。上游 C 原件和测试等价性审计另计。
 
 “运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价场景覆盖面，不能用作原始套件通过率。
 UB 只统计实际跑通这些场景时首次暴露的独立根因。
@@ -87,7 +87,7 @@ Cookbook 的 15 项是宿主构建工具单测，与上述十个系统测试场�
 | --- | --- | ---: | ---: | ---: | --- |
 | redox-os | Cookbook 宿主工具单测 | 15 | 0 | — | 配置 6、配方 7、构建和文件操作各 1 |
 | relibc | Rust 单元测试 | 64 | 0 | — | I/O 44、Redox exec 13、C 向量 3、网络查询 3、时间解析 1 |
-| relibc | C 程序，核对标准输出 | 200 | 原件 0，等价 6 | 0 | `unistd/dup`、`unistd/write`、`unistd/pipe`、`unistd/fsync`、`unistd/ftruncate`、`fcntl/create`（后三项上游期望标准输出为空） |
+| relibc | C 程序，核对标准输出 | 200 | 原件 0，等价 6 | 1 | `unistd/dup`、`unistd/write`、`unistd/pipe`、`unistd/fsync`、`unistd/ftruncate`、`fcntl/create`（后三项上游期望标准输出为空） |
 | relibc | C 程序，仅检查退出状态 | 116 | 原件 0，等价 2 | 0 | `time/gettimeofday`、`sys_mman/mmap` |
 | relibc | C 程序，交互输入 | 0 | 0 | — | Redox 配置排除依赖 expect 的 getpass |
 | redoxfs | 上游库内单元测试 | 38 | 4 | 0 | 目录追加、空目录、H-tree 分裂、删除至空 |
@@ -159,7 +159,7 @@ Rust 测例按仓库跟踪的源码中独立的 `#[test]` 和 `#[pollster::test]
 
 ## 适配期间的未定义行为
 
-从 Redox 分支起点 `f01a561d` 起，共记录 **4 处独立 UB**。其中 3 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
+从 Redox 分支起点 `f01a561d` 起，共记录 **5 处独立 UB**。其中 4 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
 按首次暴露的独立根因计数，同一宏的多次展开和同一问题的重复运行都只计一次。
 
 | 首次暴露阶段 | UB 数量 | 案例与修复位置 |
@@ -168,13 +168,14 @@ Rust 测例按仓库跟踪的源码中独立的 `#[test]` 和 `#[pollster::test]
 | 前期单核启动 | 2 | [02 SRAT 初始化](#redox-ub-02) · `658c581b`， [03 任务入口](#redox-ub-03) · `f80b5c0e` |
 | 路线图 0、1、2A（系统调用对照）、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#阶段验收范围) |
 | 2A 扩展：编译 relibc 原始实现 | 1 | [04 pthread 布局检查](#redox-ub-04) · relibc `e33efe2c` |
-| **合计** | **4** | 运行时 3 处，编译期 1 处 |
+| 2A 扩展：运行原始 relibc | 1 | [05 文件调用元数据对齐](#redox-ub-05) · Redox `54bcd759` |
+| **合计** | **5** | 运行时 4 处，编译期 1 处 |
 
 分支起点已包含的 RMM 非对齐访问修复
 `89b24c4a` 不计入本轮。初始帧引用计数断言（`2ca9165b`）、浮点状态缓冲区泄漏
 （`24535021`）以及服务断开的断言失败均单独记录。阶段计数为 0 表示没有新报告。
 
-**如何核对诊断。** 各例均可展开查看完整输出。01–03 保留 KMiri 的运行时诊断，04 保留 rustc 的六条 `E0080`。行号、地址与标签对应当时的源码和运行。
+**如何核对诊断。** 各例均可展开查看完整输出。01–03 和 05 保留 KMiri 的运行时诊断，04 保留 rustc 的六条 `E0080`。行号、地址与标签对应当时的源码和运行。
 前两例按当次 Miri 的实验性 Tree Borrows 模型解释。可在聚合仓库执行
 `git -C Redox show <提交号>` 对照修复前后的代码。
 
@@ -389,6 +390,52 @@ cargo +nightly-2026-07-21 check --offline --locked --lib --target x86_64-unknown
 
 原先被阻塞的 [KMiri 原始库路径](#redox-original-libc) 也已完成编译，`unistd/write` 和 `fcntl/create` 分别运行两轮并正常退出。
 
+<a id="redox-ub-05"></a>
+
+### 05 ftruncate 将未对齐的文件调用元数据借用为 u64 切片
+
+**原始诊断**
+
+用户任务在 `unistd::ftruncate(fd, 100)` 中途停止。调用经过 relibc 的 Redox 平台实现和 `redox_rt::sys::std_fs_call_wo`，在 `StdFsCallMeta::deref` 构造切片时触发了 KMiri 的对齐检查。
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include redox-ub/05.txt}}
+```
+
+</details>
+
+**原因**
+
+诊断中的 `relibc/syscall/src/data.rs` 是临时构建目录里的副本。`relibc/kmiri/prepare.py` 从 Redox 内核仓库的 `syscall/src` 复制源码。原有 `#[repr(C, packed)]` 只保证结构体按 1 字节对齐。即使两个参数的相对偏移都是 8 的倍数，结构体起始地址仍可能未对齐。把它转换为指针后调用 `slice::from_raw_parts` 构造 `&[u64]` 时就要求地址满足目标平台的对齐要求。可变切片有相同的约束。
+
+**最小复现**
+
+在 x86-64 上用 Miri 运行以下代码。外层结构体按 8 字节对齐，首字节使内层打包结构体的地址偏移 1 字节。
+
+```rust,ignore
+#[repr(C, packed)]
+struct Meta(u8, [u8; 7], u64, u64);
+
+#[repr(C, align(8))]
+struct Slot(u8, Meta);
+
+fn main() {
+    let slot = Slot(0, Meta(0, [0; 7], 100, 0));
+    let ptr = (&raw const slot.1).cast::<u64>();
+    let _words = unsafe { core::slice::from_raw_parts(ptr, 3) };
+}
+```
+
+实测以上代码在 KMiri 下报告需要 8 字节对齐而实际为 1。仅将 `Meta` 改为 `#[repr(C)]` 后，同一示例正常退出。
+
+**修复与复测**
+
+Redox 提交 `54bcd759` 将 `StdFsCallMeta` 改为 `#[repr(C)]`。已有的 7 个保留字节填满首个字，编译期断言检查结构体对齐与 `u64` 相同、总长 24 字节、两个参数偏移为 8 和 16。传输布局保持不变。
+
+按下方[原始库命令](#redox-original-libc)串行复测。两个结果文件中 `Redox/syscall/src/data.rs` 的 SHA-256 均与修复提交一致。`ftruncate` 和 `fsync` 各通过两轮 L1 检查，每轮回收后均为 277 帧。两者共用文件调用元数据，只统计一处根因。
+
 ## 上游同步后的回归
 
 合并 `6875d39e` 后，调度器仅将允许进入用户态的任务加入运行队列。`boot` 的工作任务沿用内核入口，创建时声明可进入用户态。启动栈由空闲上下文持有。工作窃取测试曾报告三个 512 字节的浮点状态缓冲区泄漏。提交 `24535021` 让测试中的 AlignedBox 通过 System 成对申请和释放，保留内核分配器和泄漏检查。单核启动和 12 步用户脚本也已通过定向复测。
@@ -422,10 +469,15 @@ export MIRI="$(realpath ../kmiri/target/release/miri)"
 out=$(mktemp -d)
 python3 redox-os/scripts/kmiri-case.py relibc/unistd/write "$out/write" --libc original
 python3 redox-os/scripts/kmiri-case.py relibc/fcntl/create "$out/create" --libc original
+python3 redox-os/scripts/kmiri-case.py relibc/time/gettimeofday "$out/gettimeofday" --libc original
+python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate "$out/ftruncate" --libc original
+python3 redox-os/scripts/kmiri-case.py relibc/unistd/fsync "$out/fsync" --libc original
 ```
 
 查看各目录的 `console.log` 和 `result.json`。运行器按两次退出划分日志，逐轮检查库入口标记、系统调用轨迹和适用的标准输出样本。
 `write` 走内核 debug scheme，`create` 还要启动独立的 RedoxFS 服务，创建文件、写入、关闭、重开并核对内容和 EOF。
+`gettimeofday` 在对齐修复前已通过两轮 L1 检查，每轮经过时间查询、printf 和 Redox 写入入口。
+`ftruncate` 验证按描述符和路径扩展到 100 字节、短读、EOF 和只读拒绝。`fsync` 重建上游 example_dir 中的空文件，每轮检查一次同步调用和重新打开后的文件内容。
 两轮执行成功只证明这些断言通过。判定与上游测试等价时，还需核对输入、前置条件和断言。
 
 <a id="redox-write"></a>
