@@ -115,10 +115,25 @@ r[redox.user.fork.blockers]
 **第 1 步，尚未解决。** 以下结论来自源码核对，尚未运行去掉闭包的测试。
 
 - **普通调用无法进入当前引导服务。** [临时构建的 `fork_impl`][fork-build] 从 `KMIRI_FORK` 取出一次性闭包，未登记时返回 `ENOSYS`。直接删掉测试闭包会在发出 `0xfffd` 前中止。第一项定向验证应区分库内提前返回与内核已经收到请求。
-- **子任务缺少可恢复的调用栈。** [当前子任务入口][fork-start]用新栈执行闭包。[rustc 的 `Frame`][rustc-frame]包含私有的返回位置、返回目标和仅在解释器内部可访问的局部变量。[`with_extra`][rustc-extra]消耗原帧，无法同时保留父子两份可继续执行的帧。需要先验证能否通过受支持的接口保存并恢复这些状态。
+- **子任务缺少可恢复的调用栈。** [当前子任务入口][fork-start]用新栈执行闭包。[rustc 的 `Frame`][rustc-frame]包含私有的返回位置、返回目标和仅在解释器内部可访问的局部变量。[`with_extra`][rustc-extra]消耗原帧，无法同时保留父子两份可继续执行的帧。现已在独立源码副本中验证[帧快照接口](#r-redox.user.fork.snapshot)，运行中的 KMiri 仍使用原工具链。
 - **复制用户映射仍未覆盖解释器私有分配。** [KMiri 的内存访问检查][fork-memory]按执行流识别私有堆和线程局部存储。若子任务沿用父任务的分配标识，可能触发跨执行流访问检查。用下节的栈指针和堆缓冲区分别验证，保留现有隔离检查。
 
 后续遇到阻碍时，在对应步骤下补充源码版本、复现命令、预期行为、首次出现差异的位置和原始诊断。解决后追加修复提交及同条件复测结果。未执行的设计风险与实际失败分开记录。
+
+### 已验证的编译器帧快照原型
+r[redox.user.fork.snapshot]
+
+[编译器补丁][snapshot-patch]在 `rustc_const_eval` 内增加 `Frame::try_snapshot_stack`。它从根帧向内逐帧复制。若返回位置是调用者的局部变量，副本必须改用新调用者的局部变量表地址。若局部变量或返回目标包含内存指针，接口调用外部提供的映射函数转换指针来源，保持虚拟地址或偏移不变。每帧的附加状态由调用方重建。
+
+在聚合仓库根目录执行以下[定向检查][snapshot-check]。脚本使用 `nightly-2026-11-16` 的 rustc-dev 源码，在临时副本应用补丁并检查类型，不改已安装的工具链。
+
+```sh
+bash tool/rustc-frame/check.sh
+```
+
+检查程序借助 rustc 的编译上下文构造两层测试帧。它验证局部返回目标的重新绑定、标量对的别名、间接局部变量、宽指针元数据、可变参数和映射失败路径。附加状态用整数代替，指针使用合成的分配标识。该检查已通过。
+
+**第 1 步仍未通过。** 这个原型只复制帧中的值和指针信息。还要在 KMiri 中接入该接口，复制实际分配内容，处理借用和数据竞争跟踪状态，并让子任务恢复到暂停的调用点。以下嵌套函数和去掉闭包的管道测试尚未运行。
 
 ### 完整复制调用栈和私有分配
 r[redox.user.fork.stack]
@@ -203,3 +218,5 @@ r[redox.user.fork.hooks]
 [rustc-frame]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/stack.rs#L61-L118
 [rustc-extra]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/stack.rs#L262-L277
 [fork-memory]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L261-L301
+[snapshot-patch]: https://github.com/TongmingLAIC/KMiri-rs/blob/8b8746c5812d8552b6e1e0eaa8c58114ac8e41aa/tool/rustc-frame/frame.patch
+[snapshot-check]: https://github.com/TongmingLAIC/KMiri-rs/blob/8b8746c5812d8552b6e1e0eaa8c58114ac8e41aa/tool/rustc-frame/check.sh
