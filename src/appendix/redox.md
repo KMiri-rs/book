@@ -140,6 +140,8 @@ r[redox.userspace-entry]
 
 [Redox 用户态测试与内核切换](redox-userspace-support.md)介绍两种运行方式。用 [`./kmiri.sh user`](redox-userspace-support.md#r-redox.user.script) 重放预设的内存操作和系统调用，或用 [`./kmiri.sh program`](redox-userspace-support.md#r-redox.user.write) 解释 Rust 程序，在调用点切换到内核并接收返回值。后者可选择原始 relibc 实现，也可运行系统调用对照版本。
 
+[原测试的哪些行还能执行](redox-userspace-support.md#r-redox.user.port.source)对照了同一份测试的脚本、Rust 系统调用和原始 relibc 三条路径。解释 Rust MIR 时仍需接入运行环境。`--libc original` 表示调用原始库实现，统计时仍要区分 Rust 翻译入口和上游 C 原件。
+
 ## 多核、架构与设备
 r[redox.machine]
 
