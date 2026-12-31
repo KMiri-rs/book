@@ -360,6 +360,32 @@ r[redox.user.program.modes]
 
 **`--libc syscall` 也会解释用户 MIR。** 这个参数选择用户程序怎样调用内核。`./kmiri.sh user` 才使用上面的固定事件脚本。
 
+### 阶段 3 如何让 KMiri 解释 relibc
+r[redox.user.libc.integration]
+
+以 `write` 和 `pipe` 为例，两个测试都从 Rust 翻译入口启动。这里的“原生解释”指 KMiri 能继续解释 relibc 自身的 Rust 函数体，包括 C ABI 入口、Redox 平台实现和错误转换。上游 C 程序仍用来确定输入与判据。运行器没有加载它编译出的 ELF，也没有启动完整的 Redox 用户环境。
+
+#### 从构建副本到第一次库调用
+r[redox.user.libc.startup]
+
+1. **选择要解释的实现。** [构建脚本][libc-stage]复制 relibc、generic-rt 和 redox-rt 等源码，在副本中选择 Redox 分支，移除全局 C 符号导出，构建为 Rust 可链接的 `rlib`。这样测试可按模块路径调用 `extern "C"` 函数，保留原参数转换。内核与解释器仍使用自己的目标配置。常规 relibc 构建不经过这些替换。
+2. **让库找到当前线程。** [运行时][runtime]的 `with_runtime` 创建线程控制块（TCB），建立自指针，把地址写入当前解释器线程的 `KMIRI_TCB`，启用 TLS 并检查初始 errno。测试体正常返回后，清除激活标志和 TCB 指针。下面的 `write` 示例已有 fd 1，走这条最短路径。
+3. **让库找到当前进程的文件。** `pipe` 还需要分配和关闭描述符。[测试入口][pipe-library]先打开 fd 0 至 2，再把当前上下文和文件表的能力句柄交给 `with_files`。它在 `with_runtime` 内安装线程句柄，用 `init_from_fd` 读取真实文件表，设置本次调用的标准输出，返回时释放句柄并清理缓存。传入目录句柄的文件测试还会设置工作目录。子任务需要用自己的句柄重新执行这一步。
+
+#### 如何判断新接口应该改在哪一层
+r[redox.user.libc.arguments]
+
+[系统调用适配][libc-abi]复用内核的 syscall 源码，把 x86-64 汇编调用和部分带缓冲区的函数接到 KMiri。先确认参数在 Rust 私有存储中还是已经表示用户虚拟地址，再选择传递方式。
+
+| 调用 | 保留给 relibc 的工作 | 传输层的工作与检查方法 |
+| --- | --- | --- |
+| `write(fd, buf, len)` | 处理 C 指针、长度和错误返回 | [输入转换][transport]把字节写到用户地址 `0x1700`。本例缓冲区上界为 `0x2000`，超过 2304 字节返回 `E2BIG`，这是当前适配的限制。 |
+| `read(fd, buf, len)` | 接收短读长度，调用者决定是否继续读 | [输出转换][transport-read]把请求限制在缓冲区容量内，成功后只复制返回的字节数。管道请求 19 字节，返回 12，20 字节数组尾部的 8 个零必须保留。EOF 时不复制任何字节。 |
+| `ftruncate(fd, 100)` | 生成文件操作元数据，构造传给 syscall 层的切片 | [文件请求转换][libc-call]在 `0x1680` 逐项写入最多三个 `u64`，再发出 `SYS_CALL`。若提前在测试中填好这些值，就会跳过[曾触发未对齐引用的代码](#r-redox.user.truncate)。 |
+| ACID 的非法地址写入 | 上游直接使用 syscall ABI | 保留整数形式的无效地址，交给内核返回 `EFAULT`。把这个地址当作普通 Rust 缓冲区复制会改变出错位置。 |
+
+因此，给已有 `read` 增加短读判据只需改测试。新增带输出结构体的接口，先在传输层明确字段布局、写回时机和长度。遇到 [`fork`](#r-redox.user.fork) 这种一次调用产生两条执行流的接口，还需要协调解释器、库运行时与内核调度。
+
 ### 测例：写入 13 字节，再向已关闭的描述符写入
 r[redox.user.write]
 
@@ -521,6 +547,86 @@ r[redox.user.fork]
 
 L1 只表示保留了这个管道用例的判据。这里由引导代码承担单线程进程创建，未运行用户态进程管理器。显式子分支替代了原生栈复制，运行时只重建所需的线程局部状态。这个结果不能推及任意私有堆对象、已注册的 `pthread_atfork` 回调或多线程程序。
 
+#### 从管道测试代码读懂恢复点
+r[redox.user.fork.example]
+
+下面摘自[管道翻译入口][pipe-library]。上游 `if (pid == 0)` 的主体被移入闭包，闭包后的代码只由父任务执行。当前测试仍显式提供子分支，因此不能直接把一个普通 Rust 函数里的 `fork()` 换成同名库调用就期望它返回两次。
+
+```rust,ignore
+let marker = UPtr::<u32>::new(0x1200);
+marker.store(0x1234);
+let pid = relibc::kmiri::fork(table, move |pid| {
+    assert_eq!(pid, 0);
+    assert_eq!(marker.load(), 0x1234);
+    marker.store(0x5678);
+    assert_eq!(marker.load(), 0x5678);
+    assert_eq!(unistd::close(ends[0]), 0);
+    send(ends[1], b"Hello World!");
+    assert_eq!(unistd::close(ends[1]), 0);
+});
+assert!(pid > 0);
+assert_eq!(unistd::close(ends[1]), 0);
+let mut bytes = [0; 20];
+assert_eq!(read(ends[0], &mut bytes[..19]), 12);
+assert_eq!(&bytes[..12], b"Hello World!");
+assert_eq!(&bytes[12..], &[0; 8]);
+assert_eq!(read(ends[0], &mut bytes[..19]), 0);
+assert_eq!(marker.load(), 0x1234);
+```
+
+父任务调用[库入口][fork-libc]，经[平台层的克隆锁][fork-pal]进入 [`fork_impl`][fork-rt]。临时构建在汇编调用处取走一次性闭包。父任务沿普通调用栈返回，子任务由 [`user_flow_start`][fork-start] 分配或复用独立栈，执行 `kmiri_fork_return(0)` 和闭包。这里复用了库的返回分支，跳过了原生 `fork_inner` 中的进程创建。子任务不会从头执行 `pipe()`，也不会再打开一对管道。
+
+以下摘录同一轮的日志，省略文件表初始化、关闭和打印等调用。可用[复现命令](#r-redox.user.evidence)生成完整日志。
+
+```text
+[relibc] unistd::fork
+[relibc] redox::fork
+[kmiri user] flow 0: syscall 65533(0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+Redox fork child runnable pid=3
+[kmiri user] flow 0: 65533 returned 3
+[kmiri user] flow 0: syscall 570425347(0x3, 0x1700, 0x13, 0x0, 0x0, 0x0)
+[kmiri user] flow 1: starts, a child
+[kmiri user] page fault at 0x1500 (write true, present true)
+[relibc] fork::child
+[kmiri user] flow 1: syscall 553648132(0x4, 0x1700, 0xc, 0x0, 0x0, 0x0)
+[kmiri user] flow 1: 553648132 returned 12
+[kmiri user] flow 0: 570425347 returned 12
+[kmiri user] flow 0: syscall 570425347(0x3, 0x1700, 0x13, 0x0, 0x0, 0x0)
+[kmiri user] flow 0: 570425347 returned 0
+Redox task 3 exited normally
+```
+
+这里有三处容易误读。首先，`flow 1` 是解释器的执行流编号，`3` 才是父任务拿到的子任务号。其次，父任务先发起读，子任务写完后父任务才得到 12，不能把相邻两行当作同一次调用。最后，缺页发生在恢复文件表时写入的 `0x1500`。它和标记 `0x1200` 落在同一个 4 KiB 页内，后续改写标记无需再触发一次缺页。页隔离由父子各自读回的值验证。
+
+#### 如何逐步取消显式子分支
+r[redox.user.fork.future]
+
+以下是后续设计与验收目标。当前 `pipe` 只验证了上面的单线程路径。
+
+**完整栈复制。** 先让单线程程序在嵌套函数中直接调用 `unistd::fork()`。Redox 已复制用户页表，但 [KMiri 线程][fork-stack]还保存 MIR 调用帧、栈地址记录和活跃分配。仅复制栈指针或一段字节无法恢复局部变量、返回位置和借用关系。
+
+1. 在用户执行流因 fork 暂停、结果尚未写回时，保存调用者的用户帧、返回目标、局部变量和栈分配记录。内核正在处理请求的帧留在内核。父子各自完成同一个待返回调用，分别写回正 PID 和零。
+2. 为子进程建立独立的私有分配视图。保持用户可见地址与别名关系，处理栈、堆和 TLS 中相互引用的指针、来源信息、初始化状态和借用跟踪。显式共享的映射仍指向共享对象。复制失败时撤销半建的子任务和资源，只让父任务收到错误。
+3. 用两层函数保存栈变量、指向它的指针和一个堆缓冲区。父子从同一行继续，各自修改并返回上层，再检查私有值互不影响、共享管道仍能通信。子任务退出后父任务继续读取并释放自己的对象。通过这个用例后，才能尝试移除管道测试中的闭包。
+
+**多线程 fork。** 先区分进程共享状态和调用线程状态。当前构建把文件表、工作目录和部分锁放在线程局部存储中，[锁地址转换][fork-locks]也按线程分配槽位。多个线程共享一个进程时，需要让它们看到同一文件表、工作目录、堆和锁地址，分别维护 TCB、errno、信号掩码与调用栈。
+
+在一个确定的调度点取得进程快照。父进程保留全部线程，子进程仅恢复调用线程，给它新的任务身份，不继承其他线程的可运行队列项、等待关系或计时器回调。库内部锁需要逐项规定恢复方法，不能把应用持有的互斥锁一律解锁。按 [fork 的多线程约束](https://man7.org/linux/man-pages/man2/fork.2.html)，子进程在 exec 前只调用异步信号安全的函数。现有重建文件表和 stdio 的路径还需审查分配和加锁行为。
+
+最小测试让线程 A 等待管道，线程 B 发起 fork。子进程只用预先准备的描述符写入一次并退出。父进程的 A 应只被唤醒一次，B 仍能继续。再交换调用者，验证实现没有把主线程写死为唯一能恢复的线程。
+
+**pthread_atfork。** 可以先在单线程路径验证回调顺序，再增加跨线程注册。当前 [`pthread_atfork`][fork-hooks] 将三类回调追加到线程局部链表，[`fork`][fork-libc] 正向遍历准备回调。新建子执行流也不会自动继承父线程的注册表。仅看见 `fork::child` 不能证明任何用户回调已执行。
+
+按 [pthread_atfork 的顺序约定](https://man7.org/linux/man-pages/man3/pthread_atfork.3.html)，将注册表归属进程，在调用时取得稳定快照，释放注册表锁后执行回调。先注册 A，再注册 B，用预先打开的管道写入短标记，分别核对以下顺序。
+
+| 位置 | 期望记录 | 能排除的问题 |
+| --- | --- | --- |
+| 复制前，调用线程 | `prepare B → prepare A` | 准备回调错误地按注册顺序运行 |
+| 成功后，父进程 | `parent A → parent B` | 重复运行、遗漏或进入子分支 |
+| 成功后，子进程 | `child A → child B` | 新 TLS 丢失注册表，或父子使用了同一条返回路径 |
+
+只约束各分支内部的顺序，父子谁先得到调度都可以。再让线程 A 注册、线程 B 调用 fork，检查回调在 B 的上下文执行。最后注入创建失败，确认没有子任务或子回调，父端完成清理并保留错误码。这几项应独立记录，不能从管道输出推断通过。
+
 ### 复现原始库测试并检查执行证据
 r[redox.user.evidence]
 
@@ -667,3 +773,13 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 [fork-kernel]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/src/startup/memory/kmiri/user.rs#L160-L195
 [fork-flow]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L364-L391
 [fork-audit]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py#L65-L85
+[libc-stage]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/prepare.py#L16-L48
+[libc-abi]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/prepare.py#L112-L154
+[libc-call]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/transport.rs#L73-L90
+[fork-libc]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/src/header/unistd/mod.rs#L464-L479
+[fork-pal]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/src/platform/redox/mod.rs#L491-L503
+[fork-rt]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/redox-rt/src/proc.rs#L959-L995
+[fork-hooks]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/src/header/pthread/mod.rs#L96-L166
+[fork-locks]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/transport.rs#L92-L108
+[fork-start]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L564-L594
+[fork-stack]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/concurrency/thread.rs#L173-L203
