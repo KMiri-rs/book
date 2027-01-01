@@ -238,7 +238,46 @@ r[redox.user.fork.threads]
 
 [解释器][worker-flow]只为内核授权的线程启动关联进程资源。用 `.kmiri_process` 标记的运行时静态对象归进程所有，普通 TLS 归线程所有。[快照][worker-snapshot]从进程取得堆和全局对象，从调用线程取得栈和 TLS。该项已通过最小调度检查。四线程原始库验证另行记录。
 
-先区分进程共享状态和调用线程状态。当前构建把文件表、工作目录和部分锁放在线程局部存储中，[锁地址转换][fork-locks]也按线程分配槽位。多个线程共享一个进程时，需要让它们看到同一文件表、工作目录、堆和锁地址，分别维护 TCB、errno、信号掩码与调用栈。
+#### 在 Redox 上启动工作线程
+r[redox.user.fork.worker.start]
+
+在 Redox 目录运行以下命令。上游 [thread_fork.c][worker-source]要求四个工作线程各创建三个子进程，每次等待对应 PID 并休眠 1 毫秒，主线程最终汇合四次。[Rust 入口][worker-program]还检查主线程和工作线程的信号掩码相互独立。
+
+```sh
+REDOX_LIBC_MODE=original bash kmiri.sh program relibc/pthread/thread_fork
+```
+
+[构建副本][worker-stage]保留 relibc 的 pthread 属性处理、栈映射、启动互斥锁、信号掩码、等待值和析构路径。原汇编压栈和跳转改由解释器启动线程入口，TCB 由可跟踪来源的私有堆分配承载。新线程进入 `new_thread_shim`，只有创建线程使用入口函数，进程 fork 仍从同一库调用点返回。
+
+[引导服务][worker-kernel]用同一地址空间和文件表创建工作线程。创建子进程时才复制文件表和地址空间，退出状态按父进程和子 PID 保存。当前实现限于正 PID 等待。[线程退出][worker-end]释放暂停帧和线程 TLS，最后一个线程退出才回收进程全局对象和剩余私有堆。
+
+初次编译出现 `error[E0433]: cannot find WaitFlags in syscall`。引导内核不依赖 relibc 的标志类型。现在由 redox-rt 解析 WNOHANG，内核只接收是否非阻塞。移除临时 ABI 包中未使用的特性，并为上游指定的过时调用 usleep 加上精确的编译器检查。复测编译无警告。
+
+#### 线程启动时失效的 TCB 借用
+r[redox.user.fork.worker.tcb]
+
+第一次启动工作线程，在写入当前线程的上下文句柄后出现以下诊断。
+
+```text
+error: user program error: reborrow through <7520100> at alloc2282358[0x3c0] is forbidden
+    --> relibc/generic-rt/src/lib.rs:102:22
+     |
+     = note: user program error occurred here
+     |
+     = help: this indicates a potential bug in the program: it performed an invalid operation, but the Tree Borrows rules it violated are still experimental
+     = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/tree-borrows.md for further information
+     = help: the accessed tag <7520100> has state Disabled which forbids this reborrow (acting as a child read access)
+help: the accessed tag <7520100> was created here, in the initial state Reserved
+    --> /home/zjp/.rustup/toolchains/nightly-2026-11-16-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:1166:40
+     |
+1166 | pub const fn from_mut<T: PointeeSized>(r: &mut T) -> *mut T {
+     |                                        ^
+help: the accessed tag <7520100> later transitioned to Disabled due to a foreign write access at offsets [0x3c0..0x3d0]
+    --> relibc/src/pthread/mod.rs:225:17
+     = help: this transition corresponds to a loss of read and write permissions
+```
+
+从临时 `&mut Tcb` 再次借用得到的裸指针存入 TLS 后，初始化代码经较早的引用写入 `thr_fd`，使新标签失效。[修复][worker-stage]让 TLS 保留创建者传入的分配指针，初始化借用只在构造过程中使用。原参数复测时，四个工作线程都能执行第一轮循环，首个子任务 4 从调用线程 3 的 13 层帧返回并退出。完整验收还要检查每轮十二次等待与四次汇合。
 
 在一个确定的调度点取得进程快照。父进程保留全部线程，子进程仅恢复调用线程，给它新的任务身份，不继承其他线程的可运行队列项、等待关系或计时器回调。库内部锁需要逐项规定恢复方法，不能把应用持有的互斥锁一律解锁。按 [fork 的多线程约束](https://man7.org/linux/man-pages/man2/fork.2.html)，子进程在 exec 前只调用异步信号安全的函数。现有重建文件表和 stdio 的路径还需审查分配和加锁行为。
 
@@ -307,3 +346,9 @@ r[redox.user.fork.hooks]
 [worker-test]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6528bbd0199acd153006916bd7f8fc1046c0de/tool/rustc-frame/thread.rs
 [worker-flow]: https://github.com/KMiri-rs/KMiri/blob/d2be818743261b63ad8693d73bba272bf0c9e84c/src/shims/kmiri_user_flow.rs#L608-L626
 [worker-snapshot]: https://github.com/KMiri-rs/KMiri/blob/d2be818743261b63ad8693d73bba272bf0c9e84c/src/shims/kmiri_user_flow/fork.rs#L23-L63
+
+[worker-source]: https://github.com/KMiri-rs/relibc/blob/d61c55c3071b4f22c7c1f57b592e699f650380cb/tests/pthread/thread_fork.c
+[worker-stage]: https://github.com/KMiri-rs/relibc/blob/d61c55c3071b4f22c7c1f57b592e699f650380cb/kmiri/threads.py
+[worker-program]: https://github.com/TongmingLAIC/KMiri-rs/blob/e9c098e6df8a004d8163c1d463b519d9bb4a3c96/user-programs/redox/original.rs#L390-L436
+[worker-kernel]: https://github.com/KMiri-rs/Redox/blob/602af600604e22ab85502a2588868a91058b0687/src/startup/memory/kmiri/user.rs#L184-L293
+[worker-end]: https://github.com/KMiri-rs/KMiri/blob/e0f47390784da8f721b6223ce9cb7cb219245f9c/src/shims/kmiri_user_flow.rs#L518-L552
