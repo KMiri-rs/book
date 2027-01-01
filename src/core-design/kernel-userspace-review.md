@@ -16,22 +16,22 @@ r[kernel-userspace-review.baseline]
 
 按 `redox-os/config/auto-test.toml` 与各子模块的去重口径，当前逐例进度汇总如下：
 
-| 测试范围 / 套件 | 总数或候选基数 | 已通过 / 覆盖状态 | 剩余待接入 | 备注与统计口径 |
-| --- | ---: | --- | ---: | --- |
-| `relibc` 默认清单（`Makefile.kmiri.mk`） | 316（324 个二进制按 `source` 去重：200 项比对输出，116 项仅查退出码） | **8 项 L1**、15 项部分证据、0 项原件 C | **293 项** | L1 含 `unistd/write`、`time/gettimeofday`、`sys_mman/mmap`、`fcntl/create`、`unistd/fsync`、`unistd/ftruncate`、`unistd/dup`、`unistd/pipe` |
-| `relibc` 默认清单外 C 源文件 | 29 份（排除动态库辅助文件） | `pthread/thread_fork` 两轮通过，等级 `pending` | 28 份 | 两轮共回收 24 个子进程、完成 24 次休眠与 8 次 join；另含未入 11 个运行器 ID 的补充回归 `pthread/main_fork` 与嵌套 `unistd/fork` |
+| 测试范围 / 套件 | 总数或候选基数 | 已通过 / 覆盖状态 | 剩余待接入 / 未独立验收 | 备注与统计口径 |
+| --- | ---: | --- | --- | --- |
+| `relibc` 默认清单（`Makefile.kmiri.mk`） | 316（324 个二进制按 `source` 去重：200 项比对输出，116 项仅查退出码） | **8 项 L1**、15 项部分证据、0 项原件 C | **待接入 293 项；未独立验收 308 项（316 − 8）** | L1 含 `unistd/write`、`time/gettimeofday`、`sys_mman/mmap`、`fcntl/create`、`unistd/fsync`、`unistd/ftruncate`、`unistd/dup`、`unistd/pipe`；15 项部分证据仍需独立验收 |
+| `relibc` 默认清单外 C 源文件 | 29 份（排除动态库辅助文件） | `pthread/thread_fork` 两轮通过，等级 `pending` | 待接入 28 份（`thread_fork` 等级待审） | 清单外单列：两轮共回收 24 个子进程、完成 24 次休眠与 8 次 join；另含补充回归 `pthread/main_fork` 与嵌套 `unistd/fork` 继续单列，不计入 316 项分母 |
 | `relibc` 库内 Rust 单元测试 | 64 项 `#[test]` | 0 项 | 64 项 | I/O 44、Redox `exec` 解析 13、`c_vec` 3、`netdb` 3、`strptime` 1 |
-| `ACID`（`7bac8bcf` 注册表） | 49 项测试 + 10 项基准 | **1 项 `raw-abi`**（`acid/efault`），原件 0 项 | 48 项测试 | `efault` 保留裸 `syscall3` 边界，单列统计，不计入 `relibc` L1 |
+| `ACID`（`7bac8bcf` 注册表） | 49 项测试 + 10 项基准 | **1 项 `raw-abi`**（`acid/efault`），原件 0 项 | 48 项测试（+ 10 项基准） | `efault` 保留裸 `syscall3` 边界，单列统计，不计入 `relibc` L1 |
 | `Sortix os-test`（`a9a7b87c`） | 6,088 项（扣除 3,917 项编译与命名空间检查，剩 **2,171 项运行时候选**） | **1 项 L1**（`basic/time/clock_gettime`） | 2,170 项 | 与 `relibc` 8 项合计跨套件 9 项 L1；`auto-test` 2,536 项运行时候选中等价跑通 10 项（0.394%） |
 | `RedoxFS` 与在线文件服务 | 上游 48 项 + 新增 5 项 = 53 项 | 独立跑通 8 项 + 录制重放 1 项；另含 3 项内核在线联调 | 上游 44 项（含 7 项依赖挂载） | 在线联调为 `scheme/live`、`scheme/live-offsets`、`scheme/live-disconnect`，单列统计 |
 | 已暴露并修复的独立根因 UB | — | **7 处** | — | 运行时 6 处、编译期常量求值 1 处；详见[适配期间的未定义行为](../appendix/redox.md#r-redox.ub) |
 
-单看阶段 3 的进程创建子项，`pthread_atfork` 尚未开始实现，[部分证据清单](kernel-userspace.md#r-kernel-userspace.relibc.gaps)中的 15 个上游 ID 均仍待独立验收。
+单看阶段 3 的进程创建子项，`pthread_atfork` 尚未开始实现，[部分证据清单](kernel-userspace.md#r-kernel-userspace.relibc.gaps)中的 15 个上游 ID 与 293 项待接入用例合计 **308 项**均仍待独立验收；清单外的 `pthread/thread_fork` 以及补充回归 `pthread/main_fork`、嵌套 `unistd/fork` 继续单列统计。
 
 ## 为什么沿当前接法逐例推进走不完剩余测例
 r[kernel-userspace-review.bottlenecks]
 
-现有实现证明了“在 KMiri 中同时解释 Redox 内核与 `relibc` 原始 MIR 并捕获真实 UB”的可行性，但代码结构上存在六个硬瓶颈。如果不先解决结构问题，仅靠沿着当前顺序逐例平移，无法消化 `relibc` 剩余的 293 项以及 `ACID`、`Sortix` 的数千项测例。
+现有实现证明了“在 KMiri 中同时解释 Redox 内核与 `relibc` 原始 MIR 并捕获真实 UB”的可行性，但代码结构上存在六个硬瓶颈。如果不先解决结构问题，仅靠沿着当前顺序逐例平移，无法消化 `relibc` 尚未独立验收的 308 项（含 15 项部分证据与 293 项待接入）以及 `ACID`、`Sortix` 的数千项测例。
 
 ### 单测例横跨五处手工登记且锁死编译期构建
 r[kernel-userspace-review.bottlenecks.coupling]
@@ -53,15 +53,15 @@ r[kernel-userspace-review.bottlenecks.coupling]
 ### 手工重写 C 用例与人工逐条等价审计的吞吐上限
 r[kernel-userspace-review.bottlenecks.translation]
 
-按[重写规则](../appendix/redox-tests.md#r-redox.tests.checklist)，当前每条 C 测试都需要人工阅读上游源码、手工翻译为 Rust 入口，再逐项审计是否保留了所有 `ERROR_IF` 宏、错误路径、边界参数与期望输出。该流程在前 10 个原型用例上有效，但面对 `relibc` 剩余 293 项与 `Sortix` 2,170 项 C 测试，人工翻译和逐条审查的吞吐远远不够，且容易产生同名回归混淆（如嵌套 `relibc/unistd/fork` 回归与上游测试 `unistd/fork.c` 重名）或漏掉隐含断言。
+按[重写规则](../appendix/redox-tests.md#r-redox.tests.checklist)，当前每条 C 测试都需要人工阅读上游源码、手工翻译为 Rust 入口，再逐项审计是否保留了所有 `ERROR_IF` 宏、错误路径、边界参数与期望输出。该流程在前 10 个原型用例上有效，但面对 `relibc` 尚未独立验收的 308 项（15 项部分证据与 293 项待接入）以及 `Sortix` 2,170 项 C 测试，人工翻译和逐条审查的吞吐远远不够，且容易产生同名回归混淆（如嵌套 `relibc/unistd/fork` 回归与上游测试 `unistd/fork.c` 重名）或漏掉隐含断言。
 
 ### 私有堆与用户页表双内存割裂，传输槽与 futex 代理触顶
 r[kernel-userspace-review.bottlenecks.memory]
 
 当前用户态执行流的栈、Rust 堆分配、全局静态对象与 `Tcb` 都驻留在解释器私有内存中，**并未映射到内核页表可见的用户虚拟地址**。因此每次跨用户/内核边界都必须经过手工适配：
 
-- **固定单页传输缓冲**：`Redox/relibc/kmiri/transport.rs` 仅在引导页中划出 `DATA = 0x1700` 到 `0x2000` 的固定槽位（容量 `CAP = 2304` 字节），系统调用前逐字节 `UPtr::store` 拷入，返回后逐字节 `UPtr::load` 拷回。任意超过 2304 字节的读写或路径直接触发 `E2BIG`。
-- **64 槽 futex 代理**：`Redox/relibc/kmiri/thread_transport.rs` 用 `0x1300..0x1600` 的 64 个槽位把解释器私有 `AtomicU32` 地址映射成用户页中的伪代数字。并发锁对象超过 64 个即 panic，而且内核 `SYS_FUTEX` 实际操作的是代理页而非同步变量本身所在的真实用户内存页。
+- **固定单页传输缓冲**：`Redox/relibc/kmiri/transport.rs` 仅在引导页中划出 `DATA = 0x1700` 到 `0x2000` 的固定槽位（容量 `CAP = 2304` 字节），系统调用前逐字节 `UPtr::store` 拷入，返回后逐字节 `UPtr::load` 拷回。读、写超限时的行为不同：超长写入或经 `input` 传递的路径在超过 2304 字节时会直接收到 `E2BIG`，而 `read` 则以 `bytes.len().min(CAP)` 发起较短请求，单次读取最多请求 2304 字节并在成功后只拷回实际读到的字节（不自行循环补读的调用方会观察到截断短读）。迁移到统一用户内存时，应分别用 2305 字节的读和写作为边界回归。
+- **64 槽 futex 代理无释放逻辑**：`Redox/relibc/kmiri/thread_transport.rs` 的 `lock_address` 在 `0x1300` 起的 64 项地址表中保存解释器私有 `AtomicU32` 的锁地址，在 `0x1600` 起另放 64 个 32 位代数字，且**没有任何释放槽位的逻辑**。因此限制并非仅与并发度有关：即使锁是顺序创建和销毁、毫无并发的，同一张表累计遇到第 65 个不同锁地址就会耗尽并触发 panic；而且内核 `SYS_FUTEX` 实际操作的是代理页而非同步变量本身所在的真实用户内存页。
 - **无法自然支持指针嵌套与长生命周期用户缓冲**：遇到 `readv`/`writev`（`iovec` 数组内含二级用户指针）、`redox-scheme` 共享队列（`Sqe` 结构携带缓冲区地址）、跨进程 `MAP_SHARED` 上的 pthread 互斥锁/条件变量/信号量、信号栈 `ucontext_t`/`sigaltstack`，以及 `brk`/`dlmalloc` 直接切分 `mmap` 页时，临时拷贝模型会迅速触顶。
 
 ### 构建期源码字符串替换带来语义偏移与维护脆弱性
@@ -82,7 +82,7 @@ r[kernel-userspace-review.bottlenecks.procmgr]
 Redox 是微内核架构，进程关系、PID/PGID/会话、`waitpid`、`kill`、`exec` 与孤儿进程收养本应由用户态 `procmgr`（`redox-os/base`）和 `redox-rt` 协同完成。但当前 `Redox/src/startup/memory/kmiri/user.rs` 在内核侧内置了一套私有调用号（`0xfffa..0xffff`）和静态自旋锁表 `CHILDREN`：
 
 - 仅当 `redox_console::threaded()` 为真时才向 `CHILDREN` 登记子进程；
-- `wait_child` 只支持正 PID 精确匹配，并将所有 `flags != 0` 笼统当作 `WNOHANG` 返回 `Ok(0)`；
+- 对 `waitpid` 选项的裁剪发生在两层：构建副本中的 `redox-rt`（见 `Redox/relibc/kmiri/threads.py`）先拒绝 `pid == 0`（返回 `ENOSYS`）并将 `flags` 提取为布尔值 `flags.contains(WaitFlags::WNOHANG)`（`0` 或 `1`），其余选项的信息在进入内核前就已丢失；内核 `wait_child` 收到该位后只按指定正 PID 精确匹配。总体上，引导协议只传递是否非阻塞，并且只支持指定正 PID 的等待；
 - 不支持等待任意子进程（`-1`）、按进程组等待（`0` 或 `<-1`）、信号终止状态（`WIFSIGNALED`/`WTERMSIG`）、`exec` 映像切换与 `O_CLOEXEC`。
 
 如果继续沿着这条路补 `waitpid_multiple`、`kill-waitpid`、`fcntl/open`、`unistd/exec` 以及 `ACID` 的 18 个进程组/信号测例，本质上是在内核测试桩里重写一个残缺版 `procmgr`，既维护成本高，又让真正的 Rust `procmgr` 及其与 `redox-rt` 的 IPC 协议完全逃离了 KMiri 检查。
@@ -127,7 +127,7 @@ r[kernel-userspace-review.boundaries]
 
 综合本次评估，推进后续工作的四项关键架构抉择归结为：
 
-1. **C 测试机械翻译的定级口径**：建立独立可审计的机械翻译等级（将审计焦点放在预处理/转译工具链与 `extern "C"` 符号绑定校验上），而非完全依赖人工逐行改写；
+1. **C 测试翻译方式与等价等级正交记录**：手写 Rust 与 `c2rust` 属于不同的 `translation`（翻译方式），与 `source_language`、`actual_path` 分开记录；`L0`–`L3` 的 `audit_level` 继续按实际执行路径与上游判据评定，审计焦点放在预处理/转译工具链、构建期静态符号绑定检查以及运行期按输入的动态路径核验，而非完全依赖人工逐行改写；
 2. **进程管理归属**：停止在内核 `user.rs` 里继续扩写 `0xfffa..0xffff` 引导桩，转为直接解释运行 Redox 上游用 Rust 编写的真实 `procmgr` 与核心守护进程；
 3. **分母透明治理**：正式引入 `not-applicable` 分类，将机器码动态链接、C++、内联汇编专项与可解释的运行时候选清晰分离；
 4. **解除内存与编译耦合**：放弃“内核静态链接用户代码 + `0x1700` 传输槽 + Python 源码补丁”的权宜方案，将 KMiri 的 **Mirch 伪架构** 完整延伸到用户态。具体设计见[解释执行内核系统库与用户态测试的重新设计](../kernel-userspace-redesign.md#r-userspace-redesign.overview)。
