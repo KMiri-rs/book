@@ -210,6 +210,30 @@ tool/rustc-frame/restore.sh
 
 这次执行恢复到原线程，使用同一组分配和指针来源。检查通过证明了真实栈能返回并读取、释放原有堆对象。子线程的私有分配、指针重映射和两条返回路径仍需独立验证。
 
+### 两个用户执行流独立返回
+r[redox.user.fork.split]
+
+在聚合仓库运行 [`tool/rustc-frame/fork.sh`][split-run]。这个测试用最小内核入口指定返回寄存器，单独检查[解释器的快照操作][split-copy]。Redox 的任务创建、文件表和页表另由内核测试验证。
+
+同一处系统调用暂停了三层 MIR 帧。快照先为七个私有分配建立新身份，再翻译栈、堆和 TLS 中的指针及 Tree Borrows 标签，保留虚拟地址和初始化掩码。两次运行分别让父、子先返回并释放堆内存。父进程收到 2，保留局部变量 7、堆字节 11 和 TLS 指针。子进程收到 0，把局部变量改为 8、堆字节改为 12，并清空自己的 TLS 指针。两种顺序都通过断言和退出清理。
+
+开发时用同一入口复现了两次解释器故障。第一处在复制零大小局部变量时出现。
+
+```text
+thread 'rustc' (235253) panicked at /rustc-dev/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_middle/src/mir/interpret/allocation/init_mask.rs:687:37:
+range should be nonempty
+```
+
+零大小对象仍需要身份和借用状态。保留这两项后，跳过空区间的字节和掩码复制。第二处发生在两边发出退出请求之后。
+
+```text
+error: internal compiler error: src/eval.rs:693:17: ending the user programs failed: deallocating 0xffffffff87fedfef[alloc314]<641> which does not point to the beginning of an object
+```
+
+线程退出时解释器按实际栈槽回收对象，用继承的用户虚拟地址计算偏移会得到错误结果。[地址解析][split-address]先识别正在回收的局部变量，再处理继承地址。复测必须检查解释器退出状态，单看两条退出请求会漏掉这个错误。
+
+当前快照明确拒绝 Stacked Borrows、GenMC、含解释器同步元数据的私有分配、拆散的指针来源和活动的 `catch_unwind` 帧。
+
 ### 完整复制调用栈和私有分配
 r[redox.user.fork.stack]
 
@@ -301,3 +325,7 @@ r[redox.user.fork.hooks]
 [restore-run]: https://github.com/TongmingLAIC/KMiri-rs/blob/828b543321020901ba55963155baf97e9b3f0815/tool/rustc-frame/restore.sh
 [restore-build]: https://github.com/TongmingLAIC/KMiri-rs/blob/828b543321020901ba55963155baf97e9b3f0815/tool/rustc-frame/build.sh
 [restore-thread]: https://github.com/KMiri-rs/KMiri/blob/d7dc3ef6c26296622779e552cfe89282a12a6ec6/src/concurrency/thread.rs#L255-L275
+
+[split-run]: https://github.com/TongmingLAIC/KMiri-rs/blob/4dc3a9b090d16feffeac7eb3ab4f99949fb622ab/tool/rustc-frame/fork.sh
+[split-copy]: https://github.com/KMiri-rs/KMiri/blob/58f66a7dfae57c31b012cd7b0da9e45160f11350/src/shims/kmiri_user_flow/fork.rs
+[split-address]: https://github.com/KMiri-rs/KMiri/blob/58f66a7dfae57c31b012cd7b0da9e45160f11350/src/alloc_addresses/mod.rs#L1310-L1336
