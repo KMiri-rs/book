@@ -330,6 +330,23 @@ help: the protected tag <8955978> was created here, in the initial state Cell
 
 两轮分别回收 PID 4 和 7，第二次等待均返回 -10。两轮 join 都取得读线程的返回值 42，父进程关闭管道两端，退出后均剩余 277 个页帧。
 
+#### 写时复制后无法唤醒 join
+r[redox.user.fork.worker.futex]
+
+运行 `python3 redox-os/scripts/kmiri-case.py relibc/pthread/thread_fork <新结果目录> --libc original`。定时器修复后，第一轮 12 次休眠都返回 0，12 个子进程均被回收，主线程却仍停在第一次 join。以下是同一轮的关键日志。
+
+```text
+[kmiri user] flow 0: syscall 240(0x160c, 0x0, 0x0, 0x0, 0x0, 0x0)
+[kmiri user] flow 1: syscall 240(0x160c, 0x1, 0x7fffffff, 0x0, 0x0, 0x0)
+[kmiri user] flow 1: 240 returned 0
+Redox panic: panicked at src/startup/memory/kmiri/user.rs:403:13:
+assertion failed: matches!(child.status, context::Status::Dead { excp: None })
+```
+
+主线程在地址 0x160c 等待。其他线程继续 fork 后，父进程写入同一私有页时换了物理页帧。旧实现按物理地址查找等待者，因此第一个工作线程的唤醒操作返回 0。最后一个工作线程退出时，内核仍有一个阻塞的主线程，触发退出断言。
+
+[内核修复][private-futex]让私有映射使用地址空间身份和虚拟地址作为键。等待期间持有地址空间的强引用。入队、取消、超时和唤醒使用同一种键，显式共享映射仍按物理地址同步。复测需确认唤醒返回 1，主线程完成全部 join，并保留原有退出断言。
+
 ### pthread_atfork 由哪一层实现
 r[redox.user.fork.hooks]
 
@@ -405,3 +422,5 @@ r[redox.user.fork.hooks]
 
 [leader-entry]: https://github.com/TongmingLAIC/KMiri-rs/blob/32ea5c9010c17d8f5820bbce681691b5039c6243/user-programs/redox/original.rs#L438-L474
 [join-source]: https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/src/pthread/mod.rs#L262-L355
+
+[private-futex]: https://github.com/KMiri-rs/Redox/blob/f764f5fdd5ebcf898df6bd54bf5a7d95d09e5b75/src/syscall/futex.rs#L35-L310
