@@ -30,6 +30,18 @@ r[redox.user.fork.example]
 
 [运行器][fork-audit]区分 KMiri 的执行流编号与 Redox 的 PID。每轮只接受一次 `65533` 请求、一次栈快照和两次返回。返回零的执行流必须向 fd 4 写入消息，正返回值必须等于快照中的子任务号、可运行任务号和正常退出的任务号。父任务的标准输出不能替代子任务写入。
 
+两轮实测均复制 18 层调用帧和 38 个私有分配，回收后保留 277 帧。第一轮的关键日志如下，省略平台转换和清理调用。第二轮父任务得到 PID 5，执行流 3 返回零并写入消息。
+
+```text
+[kmiri snapshot] fork 2 -> 3: 18 frames, 38 allocations
+[kmiri user] flow 0: 65533 returned 3
+[kmiri user] flow 1: 65533 returned 0
+[kmiri user] flow 1: 553648132 returned 12
+[kmiri user] flow 0: 570425347 returned 12
+[kmiri user] flow 0: 570425347 returned 0
+Redox task 3 exited normally
+```
+
 ### 复现并排除旧的子程序入口
 r[redox.user.fork.run]
 
@@ -60,7 +72,7 @@ r[redox.user.fork.order]
 
 | 顺序与状态 | 目标 | 进入下一步前需要的证据 |
 | --- | --- | --- |
-| 1，嵌套调用已通过 | [单线程栈与私有分配复制](#r-redox.user.fork.stack) | 嵌套函数直接调用 `fork()`，父子都能返回外层。子进程改写栈和堆并通知父进程后，父进程仍读到原值。去掉管道测试的显式子闭包后，消息、EOF、页隔离和退出检查仍通过。 |
+| 1，定向验收通过 | [单线程栈与私有分配复制](#r-redox.user.fork.stack) | 嵌套函数直接调用 `fork()`，父子都能返回外层。子进程改写栈和堆并通知父进程后，父进程仍读到原值。去掉管道测试的显式子闭包后，消息、EOF、页隔离和退出检查仍通过。 |
 | 2，待开始 | [多线程 fork](#r-redox.user.fork.threads) | 工作线程和主线程分别发起 fork，子进程只恢复调用者。再按 [`thread_fork.c` 的测试条件](acid.md#r-redox.user.acid.fork)执行 Rust 等价入口，核对 4 个线程各 3 次创建、等待和最终汇合。 |
 | 3，待开始 | [`pthread_atfork` 回调](#r-redox.user.fork.hooks) | 两组回调的顺序及次数正确，跨线程注册有效。创建失败时检查父端清理、错误码和子回调缺席。 |
 
@@ -181,6 +193,8 @@ error: internal compiler error: src/eval.rs:693:17: ending the user programs fai
 
 线程退出时解释器按实际栈槽回收对象，用继承的用户虚拟地址计算偏移会得到错误结果。[地址解析][split-address]先识别正在回收的局部变量，再处理继承地址。复测必须检查解释器退出状态，单看两条退出请求会漏掉这个错误。
 
+在每步执行指针来源回收的条件下，两个退出顺序和两个负例均符合预期。子进程经旧别名写入受保护的参数时，Tree Borrows 报告 `foreign write access would cause the protected tag`。[回收逻辑][fork-gc]保留悬空指针仍引用的地址，等最后一份来源消失后再移除记录。
+
 当前快照明确拒绝 Stacked Borrows、GenMC、含解释器同步元数据的私有分配、拆散的指针来源和活动的 `catch_unwind` 帧。
 
 ### 延迟取址的局部变量误报竞争
@@ -249,7 +263,7 @@ r[redox.user.fork.hooks]
 
 只约束各分支内部的顺序，父子谁先得到调度都可以。再让线程 A 注册、线程 B 调用 fork，检查回调在 B 的上下文执行。最后注入创建失败，确认没有子任务或子回调，父端完成清理并保留错误码。这几项应独立记录，不能从管道输出推断通过。
 
-[fork-audit]: https://github.com/KMiri-rs/redox-os/blob/8957d6888215834d87ee0b48d9434a86e61a0048/scripts/kmiri-case.py#L65-L88
+[fork-audit]: https://github.com/KMiri-rs/redox-os/blob/f25b8553b0fd2d9aef0032d2b0c27992bdce82ce/scripts/kmiri-case.py#L65-L90
 [fork-build]: https://github.com/KMiri-rs/relibc/blob/7b9cb77c11c59352e78dd63378de43b7dad2abb5/kmiri/prepare.py#L60-L74
 [fork-flow]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L364-L391
 [fork-hooks]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/src/header/pthread/mod.rs#L96-L166
@@ -275,7 +289,7 @@ r[redox.user.fork.hooks]
 [restore-build]: https://github.com/TongmingLAIC/KMiri-rs/blob/828b543321020901ba55963155baf97e9b3f0815/tool/rustc-frame/build.sh
 [restore-thread]: https://github.com/KMiri-rs/KMiri/blob/d7dc3ef6c26296622779e552cfe89282a12a6ec6/src/concurrency/thread.rs#L255-L275
 
-[split-run]: https://github.com/TongmingLAIC/KMiri-rs/blob/4dc3a9b090d16feffeac7eb3ab4f99949fb622ab/tool/rustc-frame/fork.sh
+[split-run]: https://github.com/TongmingLAIC/KMiri-rs/blob/8e900adc57e68fafa35f89516e36c059b726fc07/tool/rustc-frame/fork.sh
 [split-copy]: https://github.com/KMiri-rs/KMiri/blob/58f66a7dfae57c31b012cd7b0da9e45160f11350/src/shims/kmiri_user_flow/fork.rs
 [split-address]: https://github.com/KMiri-rs/KMiri/blob/58f66a7dfae57c31b012cd7b0da9e45160f11350/src/alloc_addresses/mod.rs#L1310-L1336
 
@@ -283,3 +297,5 @@ r[redox.user.fork.hooks]
 [local-regression]: https://github.com/TongmingLAIC/KMiri-rs/blob/513a60dda44623a08ab5b12512d88d5f05b35262/tool/rustc-frame/fork.rs
 
 [nested-entry]: https://github.com/TongmingLAIC/KMiri-rs/blob/3fa4a2d2ce73f974b44f4dcb2564009299d5a8d7/user-programs/redox/original.rs#L279-L308
+
+[fork-gc]: https://github.com/KMiri-rs/KMiri/blob/832a5959abecfb816bf70d468f819b4ff29b3e61/src/provenance_gc.rs#L251-L262
