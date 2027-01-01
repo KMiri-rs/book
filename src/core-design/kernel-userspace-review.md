@@ -3,7 +3,7 @@ r[kernel-userspace-review.overview]
 
 本文对照[解释执行内核的原生用户态测试](kernel-userspace.md#r-kernel-userspace.overview)、[Redox 的 KMiri 适配](../appendix/redox.md#r-redox.overview)、[Redox 适配路线图](../appendix/redox-roadmap.md#r-redox.roadmap.overview)、[Redox 用户态测试与内核切换](../appendix/redox-userspace-support.md#r-redox.user.overview)、[fork 设计与管道测试](../appendix/redox-userspace-support/fork.md#r-redox.user.fork.design)、[ACID 用户态测试](../appendix/redox-userspace-support/acid.md#r-redox.user.acid)与[Redox 测试的 Rust 重写规则](../appendix/redox-tests.md#r-redox.tests.overview)，结合当前工作区代码（`user-programs/redox/`、`Redox/src/startup/memory/kmiri/user.rs`、`Redox/relibc/kmiri/`、`Redox/redox-os/scripts/kmiri-case.py`）评估剩余工作的规模、结构性瓶颈与推进策略。
 
-若不迁就现有临时接法，基于本次评估得出的第一性原理重构方案见[解释执行内核系统库与用户态测试的重新设计](../kernel-userspace-redesign.md#r-userspace-redesign.overview)。
+若不迁就现有临时接法，基于本次评估得出的第一性原理重构方案见[解释执行内核系统库与用户态测试的重新设计](../kernel-userspace-redesign.md#r-userspace-redesign.overview)，Phase 0 测例清单治理与 5 项 `c2rust` 试点的落地记录见 [Phase 0 适配记录](../kernel-userspace-redesign/phase0.md#r-userspace-redesign.phase0.overview)。
 
 ## 基线盘点：五阶段位置与各套件逐例账本
 r[kernel-userspace-review.baseline]
@@ -18,15 +18,15 @@ r[kernel-userspace-review.baseline]
 
 | 测试范围 / 套件 | 总数或候选基数 | 已通过 / 覆盖状态 | 剩余待接入 / 未独立验收 | 备注与统计口径 |
 | --- | ---: | --- | --- | --- |
-| `relibc` 默认清单（`Makefile.kmiri.mk`） | 316（324 个二进制按 `source` 去重：200 项比对输出，116 项仅查退出码） | **8 项 L1**、15 项部分证据、0 项原件 C | **待接入 293 项；未独立验收 308 项（316 − 8）** | L1 含 `unistd/write`、`time/gettimeofday`、`sys_mman/mmap`、`fcntl/create`、`unistd/fsync`、`unistd/ftruncate`、`unistd/dup`、`unistd/pipe`；15 项部分证据仍需独立验收 |
+| `relibc` 默认清单（`Makefile.kmiri.mk`） | 316（324 个二进制按 `source` 去重：200 项比对输出，116 项仅查退出码） | **13 项 L1**（8 项手写 + 5 项 `c2rust`）、14 项部分证据、**6 项 `not-applicable`**、0 项原件 C | **待接入 283 项；未独立验收（扣除不适用）297 项（316 − 13 − 6）** | L1 含既有 8 项手写及 Phase 0 新增 5 项 `c2rust`（`string/strlen`、`stdio/sprintf`、`sys_mman/posix_madvise`、`fcntl/fcntl`、`sys_uio/basic`）；`posix_madvise` 已由部分证据升级为 L1 |
 | `relibc` 默认清单外 C 源文件 | 29 份（排除动态库辅助文件） | `pthread/thread_fork` 两轮通过，等级 `pending` | 待接入 28 份（`thread_fork` 等级待审） | 清单外单列：两轮共回收 24 个子进程、完成 24 次休眠与 8 次 join；另含补充回归 `pthread/main_fork` 与嵌套 `unistd/fork` 继续单列，不计入 316 项分母 |
 | `relibc` 库内 Rust 单元测试 | 64 项 `#[test]` | 0 项 | 64 项 | I/O 44、Redox `exec` 解析 13、`c_vec` 3、`netdb` 3、`strptime` 1 |
-| `ACID`（`7bac8bcf` 注册表） | 49 项测试 + 10 项基准 | **1 项 `raw-abi`**（`acid/efault`），原件 0 项 | 48 项测试（+ 10 项基准） | `efault` 保留裸 `syscall3` 边界，单列统计，不计入 `relibc` L1 |
-| `Sortix os-test`（`a9a7b87c`） | 6,088 项（扣除 3,917 项编译与命名空间检查，剩 **2,171 项运行时候选**） | **1 项 L1**（`basic/time/clock_gettime`） | 2,170 项 | 与 `relibc` 8 项合计跨套件 9 项 L1；`auto-test` 2,536 项运行时候选中等价跑通 10 项（0.394%） |
+| `ACID`（`7bac8bcf` 注册表） | 49 项测试 + 10 项基准 | **1 项 `raw-abi`**（`acid/efault`）、**3 项 `not-applicable`**，原件 0 项 | 45 项可运行测试（+ 10 项基准） | `efault` 保留裸 `syscall3` 边界，单列统计，不计入 `relibc` L1；3 项内联汇编专项保留分母并标 `not-applicable` |
+| `Sortix os-test`（`a9a7b87c`） | 6,088 项（扣除 3,917 项编译与命名空间检查，剩 **2,171 项运行时候选**） | **1 项 L1**（`basic/time/clock_gettime`） | 2,170 项（含配方挂起跳过 5 项） | 与 `relibc` 13 项合计跨套件 14 项 L1；`auto-test` 2,536 项运行时候选中等价/转译跑通 15 项（0.591%） |
 | `RedoxFS` 与在线文件服务 | 上游 48 项 + 新增 5 项 = 53 项 | 独立跑通 8 项 + 录制重放 1 项；另含 3 项内核在线联调 | 上游 44 项（含 7 项依赖挂载） | 在线联调为 `scheme/live`、`scheme/live-offsets`、`scheme/live-disconnect`，单列统计 |
-| 已暴露并修复的独立根因 UB | — | **7 处** | — | 运行时 6 处、编译期常量求值 1 处；详见[适配期间的未定义行为](../appendix/redox.md#r-redox.ub) |
+| 已暴露并修复的独立根因 UB | — | **8 处** | — | 运行时 7 处（含 Phase 0 `fcntl` 可变参数 UB #08）、编译期常量求值 1 处；详见[适配期间的未定义行为](../appendix/redox.md#r-redox.ub) |
 
-单看阶段 3 的进程创建子项，`pthread_atfork` 尚未开始实现，[部分证据清单](kernel-userspace.md#r-kernel-userspace.relibc.gaps)中的 15 个上游 ID 与 293 项待接入用例合计 **308 项**均仍待独立验收；清单外的 `pthread/thread_fork` 以及补充回归 `pthread/main_fork`、嵌套 `unistd/fork` 继续单列统计。
+单看阶段 3 的进程创建子项，`pthread_atfork` 尚未开始实现；完成 Phase 0 后，[部分证据清单](kernel-userspace.md#r-kernel-userspace.relibc.gaps)剩余 14 个上游 ID（`sys_mman/posix_madvise` 已升级为 L1），连同 283 项待接入用例合计 **297 项**可运行目标仍待独立验收（另有 6 项 `not-applicable` 保留在 316 分母中）；清单外的 `pthread/thread_fork` 以及补充回归 `pthread/main_fork`、嵌套 `unistd/fork` 继续单列统计。
 
 ## 为什么沿当前接法逐例推进走不完剩余测例
 r[kernel-userspace-review.bottlenecks]

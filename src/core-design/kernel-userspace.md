@@ -54,12 +54,12 @@ r[kernel-userspace.tasks]
 | 系统库与运行时 | 初始化文件表和线程状态，传输用户缓冲区，执行原始库的错误转换、线程创建、等待和析构 | 补齐进程级 `pthread_atfork` 注册与回调顺序，继续移除测试入口里的专用初始化，接入标准库 |
 | 测例与运行器 | 对照上游源码翻译 Rust 入口，记录库函数、系统调用、输出和退出结果，按测试 ID 统计 | 审核新用例的等价性，补足未覆盖的分支；对可复用的上游 Rust 测试直接执行原入口 |
 
-[运行器的 11 个测试 ID](../appendix/redox-userspace-support.md#r-redox.user.library.coverage)中有 **9 个 L1 和 1 个 raw-ABI**。此外，`relibc/pthread/thread_fork` 的两轮运行已通过，等价性等级仍为 `pending`。它属于[默认清单之外的扩展用例](../appendix/redox.md#r-redox.coverage.system)。嵌套调用和主线程发起 fork 属于补充回归，未增加上游测试数。
+[运行器的 16 个测试 ID](../appendix/redox-userspace-support.md#r-redox.user.library.coverage)中有 **14 个 L1（9 项手写 Rust + 5 项 Phase 0 `c2rust` 试点）和 1 个 raw-ABI**。此外，`relibc/pthread/thread_fork` 的两轮运行已通过，等价性等级仍为 `pending`。它属于[默认清单之外的扩展用例](../appendix/redox.md#r-redox.coverage.system)。嵌套调用和主线程发起 fork 属于补充回归，未增加上游测试数。
 
 ## 解释 relibc 的路线图与逐例进度
 r[kernel-userspace.relibc]
 
-这一节跟踪[用户态阶段 3](#r-kernel-userspace.roadmap)。以 [relibc 的 Redox 默认测试清单][lib-manifest]为基准，324 个二进制路径按 `source` 去重后有 **316 项，8 项 L1，15 项有相关能力的证据，293 项待接入**。原始 C/C++ 程序运行数为 0。下文的短 ID 相对 `relibc/`，例如 `unistd/write` 对应运行器的 `relibc/unistd/write`。
+这一节跟踪[用户态阶段 3](#r-kernel-userspace.roadmap)。以 [relibc 的 Redox 默认测试清单][lib-manifest]为基准，324 个二进制路径按 `source` 去重后有 **316 项，13 项 L1（8 项手写 Rust + 5 项 `c2rust`），14 项有相关能力的证据，6 项 `not-applicable`，283 项待接入**（详见 [Phase 0 适配记录](../kernel-userspace-redesign/phase0.md#r-userspace-redesign.phase0.overview)）。原始 C/C++ 程序运行数为 0。下文的短 ID 相对 `relibc/`，例如 `unistd/write` 对应运行器的 `relibc/unistd/write`。
 
 | 下一步按什么顺序推进 | 可复用的能力 | 完成这一组前要检查什么 |
 | --- | --- | --- |
@@ -86,13 +86,18 @@ r[kernel-userspace.relibc.verified]
 | [`unistd/ftruncate`][lib-file] | 同时检查按描述符和按路径截断，读回 100 个零字节，尾部哨兵不变，随后 EOF。只读描述符返回 EBADF | 覆盖[元数据对齐回归](../appendix/redox.md#r-redox.ub.fs-meta) |
 | [`unistd/dup`][lib-file] | 自动分配 fd 4、5，验证共享偏移、关闭原描述符后的读取、dup2 重定向、刷新及文件读回 | 同号的引导能力复制不能充当被测调用 |
 | [`unistd/pipe`][lib-pipe] | 父子从同一 fork 返回，关闭各自不用的一端。子写 12 字节，父读消息及 EOF，检查私有页和共享页 | 上游未等待子 PID，waitpid 另验 |
+| `string/strlen`（`c2rust`） | `strlen`/`strnlen`/`strnlen_s` 9 组边界检查与 `printf` 输出逐字节比对；10 个外部符号 100% 静态绑定，禁止命中 `puts`/`_exit` | Phase 0 `c2rust` 转译试点，经 `c2mir/string_strlen.rs` 入口运行 |
+| `stdio/sprintf`（`c2rust`） | `sprintf`（68 字节）、`memset`、`snprintf`（截断至 10 字节返回 86）与 `puts` 输出比对；10 个外部符号静态绑定 | Phase 0 `c2rust` 转译试点，覆盖可变参数直连与禁入失败分支 |
+| `sys_mman/posix_madvise`（`c2rust`） | `getpagesize` + 匿名 `mmap` + 5 有效建议返回 0 + 5 无效建议返回 `EINVAL` + `munmap`；禁止命中 `__assert_fail` | 由部分证据升级为 L1，验证 `SYS_FMAP`/`SYS_FUNMAP` 双调用 |
+| `fcntl/fcntl`（`c2rust`） | 在线 RedoxFS 上 `creat`/`open`/`fcntl(F_DUPFD, 0)`/`printf`/`close`；10 个外部符号静态绑定，禁止命中 `fprintf`/`_exit` | 首次暴露并推动修复 `relibc` `fcntl` 可变参数 UB（[UB #08](../appendix/redox.md#r-redox.ub.fcntl-vaarg)） |
+| `sys_uio/basic`（`c2rust`） | `pipe` + 3 段 `iovec` `writev`/`readv` + `memcmp` + 4 次非法 `iovcnt`（`-1`、`IOV_MAX + 1`）检查 `errno == EINVAL` | 覆盖多缓冲读写与错误 `errno` 路径，验证 `SYS_WRITE`/`SYS_READ` |
 
-**怎样对齐运行器和上游数量。** 运行器的 11 个 ID 包括上述 8 项以及下面 3 项。后者各自有独立的统计口径。
+**怎样对齐运行器和上游数量。** 运行器的 16 个 ID 包括上述 13 项（8 项手写 + 5 项 `c2rust`）以及下面 3 项。后者各自有独立的统计口径。
 
 | 其他运行器 ID | 状态 | 计数依据 |
 | --- | --- | --- |
 | [`relibc/pthread/thread_fork`][worker-c] | 原始库两轮通过，等级 pending | 4 个工作线程各循环 3 次，两轮共 24 次子进程回收、24 次休眠、8 次 join。源文件未被默认清单选中，[另行记录](../appendix/redox-userspace-support/fork.md#r-redox.user.fork.worker.futex) |
-| [`os-test/basic/time/clock_gettime`][lib-clock] | L1 | 经 relibc 调用单调时钟，时钟 ID 为 4，核对秒、纳秒和系统调用返回。归入 Sortix，因此跨套件共 9 项 L1 |
+| [`os-test/basic/time/clock_gettime`][lib-clock] | L1 | 经 relibc 调用单调时钟，时钟 ID 为 4，核对秒、纳秒和系统调用返回。归入 Sortix，因此跨套件共 14 项 L1 |
 | [`acid/efault`][lib-raw] | raw-abi | 直接传入非法地址，内核返回 EFAULT。没有调用 relibc |
 
 ### 已有部分证据，仍需独立验收的用例
@@ -112,7 +117,6 @@ r[kernel-userspace.relibc.gaps]
 | `pthread/exit` | 已有正常结束和 join 清理 | 分离线程后主线程调用 pthread_exit 的路径 |
 | `unistd/sleep` | 工作线程循环内的 usleep 已返回 0 | 按原参数检查 sleep、信号处理设置、usleep 和 nanosleep |
 | `unistd/getpagesize` | 映射用例调用同一函数 | 单独核对页大小输出 |
-| `sys_mman/posix_madvise` | 已有匿名映射和 madvise 调用 | 验证 posix_madvise 对有效及无效建议值的返回约定 |
 | `stdlib/rand` | 映射用例使用 rand | 验证未显式设种子的输出和重复设置相同种子后的序列 |
 | `time/time` | 已分别取过实时时间和单调时钟 | 还要核对原用例的 clock_getres、timespec_get 等调用 |
 | `fcntl/open` | 文件用例经 open 打开并读回 | O_CLOEXEC 和执行新程序前后的描述符状态 |
@@ -146,7 +150,7 @@ r[kernel-userspace.relibc.inventory]
 | [`pthread/exit`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/exit.c) | 退出 | 部分证据 |
 | [`pthread/extjoin`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/extjoin.c) | 退出 | 待接入 |
 | [`pthread/init`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/init.c) | 输出 | 部分证据 |
-| [`pthread/init_cpp`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/init.cpp) | 输出 | 待接入 |
+| [`pthread/init_cpp`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/init.cpp) | 输出 | not-applicable |
 | [`pthread/main`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/main.c) | 退出 | 部分证据 |
 | [`pthread/mutex_recursive`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/mutex_recursive.c) | 退出 | 待接入 |
 | [`pthread/once`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pthread/once.c) | 退出 | 待接入 |
@@ -171,7 +175,7 @@ r[kernel-userspace.relibc.inventory]
 | [`dirent/posix_getdents`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/dirent/posix_getdents.c) | 退出 | 待接入 |
 | [`dirent/scandir`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/dirent/scandir.c) | 输出 | 待接入 |
 | [`fcntl/create`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/fcntl/create.c) | 输出 | L1 |
-| [`fcntl/fcntl`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/fcntl/fcntl.c) | 输出 | 待接入 |
+| [`fcntl/fcntl`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/fcntl/fcntl.c) | 输出 | L1（c2rust） |
 | [`fcntl/open`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/fcntl/open.c) | 输出 | 部分证据 |
 | [`fcntl/openat`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/fcntl/openat.c) | 输出 | 部分证据 |
 | [`fcntl/posix_fallocate`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/fcntl/posix_fallocate.c) | 输出 | 待接入 |
@@ -187,7 +191,7 @@ r[kernel-userspace.relibc.inventory]
 | [`sys_stat/utimensat`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_stat/utimensat.c) | 输出 | 待接入 |
 | [`sys_statvfs/statvfs`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_statvfs/statvfs.c) | 退出 | 待接入 |
 | [`sys_time/utimes`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_time/utimes.c) | 退出 | 待接入 |
-| [`sys_uio/basic`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_uio/basic.c) | 输出 | 待接入 |
+| [`sys_uio/basic`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_uio/basic.c) | 输出 | L1（c2rust） |
 | [`unistd/access`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/unistd/access.c) | 输出 | 待接入 |
 | [`unistd/chdir`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/unistd/chdir.c) | 退出 | 待接入 |
 | [`unistd/dup`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/unistd/dup.c) | 输出 | L1 |
@@ -211,7 +215,7 @@ r[kernel-userspace.relibc.inventory]
 | [`alloca`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/alloca.c) | 输出 | 待接入 |
 | [`malloc/usable_size`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/malloc/usable_size.c) | 输出 | 待接入 |
 | [`sys_mman/mmap`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_mman/mmap.c) | 退出 | L1 |
-| [`sys_mman/posix_madvise`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_mman/posix_madvise.c) | 退出 | 部分证据 |
+| [`sys_mman/posix_madvise`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_mman/posix_madvise.c) | 退出 | L1（c2rust） |
 | [`sys_resource/constants`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_resource/constants.c) | 退出 | 待接入 |
 | [`sys_shm/shm`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_shm/shm.c) | 输出 | 待接入 |
 | [`time/asctime`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/time/asctime.c) | 输出 | 待接入 |
@@ -263,7 +267,7 @@ r[kernel-userspace.relibc.inventory]
 | [`stdio/renameat`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/renameat.c) | 输出 | 待接入 |
 | [`stdio/scanf`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/scanf.c) | 输出 | 待接入 |
 | [`stdio/setvbuf`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/setvbuf.c) | 输出 | 待接入 |
-| [`stdio/sprintf`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/sprintf.c) | 输出 | 待接入 |
+| [`stdio/sprintf`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/sprintf.c) | 输出 | L1（c2rust） |
 | [`stdio/tempnam`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/tempnam.c) | 退出 | 待接入 |
 | [`stdio/tmpnam`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/tmpnam.c) | 退出 | 待接入 |
 | [`stdio/ungetc_ftell`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/stdio/ungetc_ftell.c) | 输出 | 待接入 |
@@ -350,7 +354,7 @@ r[kernel-userspace.relibc.inventory]
 | [`string/strchrnul`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strchrnul.c) | 输出 | 待接入 |
 | [`string/strcpy`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strcpy.c) | 输出 | 待接入 |
 | [`string/strcspn`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strcspn.c) | 输出 | 待接入 |
-| [`string/strlen`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strlen.c) | 输出 | 待接入 |
+| [`string/strlen`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strlen.c) | 输出 | L1（c2rust） |
 | [`string/strncmp`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strncmp.c) | 输出 | 待接入 |
 | [`string/strpbrk`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strpbrk.c) | 输出 | 待接入 |
 | [`string/strrchr`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/string/strrchr.c) | 输出 | 待接入 |
@@ -477,8 +481,8 @@ r[kernel-userspace.relibc.inventory]
 | [`assert`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/assert.c) | 输出 | 待接入 |
 | [`constructor`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/constructor.c) | 输出 | 待接入 |
 | [`destructor`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/destructor.c) | 输出 | 待接入 |
-| [`dlfcn`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/dlfcn.c) | 输出 | 待接入 |
-| [`dlopen_scopes`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/dlopen_scopes.c) | 输出 | 待接入 |
+| [`dlfcn`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/dlfcn.c) | 输出 | not-applicable |
+| [`dlopen_scopes`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/dlopen_scopes.c) | 输出 | not-applicable |
 | [`err`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/err.c) | 输出 | 待接入 |
 | [`errno`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/errno.c) | 输出 | 待接入 |
 | [`error`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/error.c) | 输出 | 待接入 |
@@ -489,11 +493,11 @@ r[kernel-userspace.relibc.inventory]
 | [`grp/getgrouplist`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/grp/getgrouplist.c) | 退出 | 待接入 |
 | [`grp/getgroups`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/grp/getgroups.c) | 退出 | 待接入 |
 | [`grp/gr_iter`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/grp/gr_iter.c) | 退出 | 待接入 |
-| [`includes`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/includes.c) | 退出 | 待接入 |
+| [`includes`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/includes.c) | 退出 | not-applicable |
 | [`iso646`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/iso646.c) | 输出 | 待接入 |
 | [`limits`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/limits.c) | 退出 | 待接入 |
-| [`limits_cpp`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/limits.cpp) | 退出 | 待接入 |
-| [`link/dl-iterate-phdr`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/link/dl-iterate-phdr.c) | 退出 | 待接入 |
+| [`limits_cpp`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/limits.cpp) | 退出 | not-applicable |
+| [`link/dl-iterate-phdr`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/link/dl-iterate-phdr.c) | 退出 | not-applicable |
 | [`pwd`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/pwd.c) | 退出 | 待接入 |
 | [`sys_syslog/syslog`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_syslog/syslog.c) | 输出 | 待接入 |
 | [`sys_utsname/uname`](https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/sys_utsname/uname.c) | 退出 | 待接入 |
