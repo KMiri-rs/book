@@ -73,7 +73,7 @@ r[redox.user.fork.order]
 | 顺序与状态 | 目标 | 进入下一步前需要的证据 |
 | --- | --- | --- |
 | 1，定向验收通过 | [单线程栈与私有分配复制](#r-redox.user.fork.stack) | 嵌套函数直接调用 `fork()`，父子都能返回外层。子进程改写栈和堆并通知父进程后，父进程仍读到原值。去掉管道测试的显式子闭包后，消息、EOF、页隔离和退出检查仍通过。 |
-| 2，待开始 | [多线程 fork](#r-redox.user.fork.threads) | 工作线程和主线程分别发起 fork，子进程只恢复调用者。再按 [`thread_fork.c` 的测试条件](acid.md#r-redox.user.acid.fork)执行 Rust 等价入口，核对 4 个线程各 3 次创建、等待和最终汇合。 |
+| 2，解释器验证通过 | [多线程 fork](#r-redox.user.fork.threads) | 工作线程和主线程分别发起 fork，子进程只恢复调用者。再按 [`thread_fork.c` 的测试条件](acid.md#r-redox.user.acid.fork)执行 Rust 等价入口，核对 4 个线程各 3 次创建、等待和最终汇合。 |
 | 3，待开始 | [`pthread_atfork` 回调](#r-redox.user.fork.hooks) | 两组回调的顺序及次数正确，跨线程注册有效。创建失败时检查父端清理、错误码和子回调缺席。 |
 
 ### 阻碍记录
@@ -234,6 +234,10 @@ REDOX_LIBC_MODE=original bash kmiri.sh program relibc/unistd/fork
 ### 多线程进程中只恢复调用者
 r[redox.user.fork.threads]
 
+在聚合仓库运行 [线程检查][worker-test]。主线程将堆指针写入进程全局对象并启动工作线程。工作线程看到同一指针，自己的 TLS 初始值为零。它写入堆后调用 fork，子进程继承工作线程的 TLS 和堆内容，清除全局指针并释放私有副本。父进程的工作线程与主线程仍可依次运行，主线程读到工作线程写入的 12，TLS 仍为 1。
+
+[解释器][worker-flow]只为内核授权的线程启动关联进程资源。用 `.kmiri_process` 标记的运行时静态对象归进程所有，普通 TLS 归线程所有。[快照][worker-snapshot]从进程取得堆和全局对象，从调用线程取得栈和 TLS。该项已通过最小调度检查。四线程原始库验证另行记录。
+
 先区分进程共享状态和调用线程状态。当前构建把文件表、工作目录和部分锁放在线程局部存储中，[锁地址转换][fork-locks]也按线程分配槽位。多个线程共享一个进程时，需要让它们看到同一文件表、工作目录、堆和锁地址，分别维护 TCB、errno、信号掩码与调用栈。
 
 在一个确定的调度点取得进程快照。父进程保留全部线程，子进程仅恢复调用线程，给它新的任务身份，不继承其他线程的可运行队列项、等待关系或计时器回调。库内部锁需要逐项规定恢复方法，不能把应用持有的互斥锁一律解锁。按 [fork 的多线程约束](https://man7.org/linux/man-pages/man2/fork.2.html)，子进程在 exec 前只调用异步信号安全的函数。现有重建文件表和 stdio 的路径还需审查分配和加锁行为。
@@ -299,3 +303,7 @@ r[redox.user.fork.hooks]
 [nested-entry]: https://github.com/TongmingLAIC/KMiri-rs/blob/3fa4a2d2ce73f974b44f4dcb2564009299d5a8d7/user-programs/redox/original.rs#L279-L308
 
 [fork-gc]: https://github.com/KMiri-rs/KMiri/blob/832a5959abecfb816bf70d468f819b4ff29b3e61/src/provenance_gc.rs#L251-L262
+
+[worker-test]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6528bbd0199acd153006916bd7f8fc1046c0de/tool/rustc-frame/thread.rs
+[worker-flow]: https://github.com/KMiri-rs/KMiri/blob/d2be818743261b63ad8693d73bba272bf0c9e84c/src/shims/kmiri_user_flow.rs#L608-L626
+[worker-snapshot]: https://github.com/KMiri-rs/KMiri/blob/d2be818743261b63ad8693d73bba272bf0c9e84c/src/shims/kmiri_user_flow/fork.rs#L23-L63
