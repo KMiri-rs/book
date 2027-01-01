@@ -279,6 +279,21 @@ help: the accessed tag <7520100> later transitioned to Disabled due to a foreign
 
 从临时 `&mut Tcb` 再次借用得到的裸指针存入 TLS 后，初始化代码经较早的引用写入 `thr_fd`，使新标签失效。[修复][worker-stage]让 TLS 保留创建者传入的分配指针，初始化借用只在构造过程中使用。原参数复测时，四个工作线程都能执行第一轮循环，首个子任务 4 从调用线程 3 的 13 层帧返回并退出。完整验收还要检查每轮十二次等待与四次汇合。
 
+#### 工作线程同时休眠时没有定时中断
+r[redox.user.fork.worker.sleep]
+
+同一命令首次回收四个子 PID 后，四次 `usleep(1000)` 都进入内核的 `SYS_NANOSLEEP`。主线程正在等待 join，所有工作线程都有唤醒期限，空闲 CPU 却没有可触发的中断。
+
+```text
+error: all started CPUs are halted and no interrupt can wake them: cpu 0 (`unnamed-1`)
+  --> src/arch/x86_shared/interrupt/mod.rs:28:64
+   |
+28 |         crate::startup::memory::kmiri::wait_for_interrupt(true);
+   |                                                                ^ the last CPU halted here
+```
+
+启动时的调度检查注册过单次定时中断，用户程序分支直接进入 kmain，未执行该注册步骤。[引导入口][worker-timer]现为多线程程序单独注册一次中断入口。[空闲循环][worker-idle]先检查各任务的绝对单调时钟期限，释放临时引用，再使用最早期限设置定时器。调度器负责恢复休眠线程。复测应逐线程核对每次等待后的系统调用 162 成功返回。
+
 在一个确定的调度点取得进程快照。父进程保留全部线程，子进程仅恢复调用线程，给它新的任务身份，不继承其他线程的可运行队列项、等待关系或计时器回调。库内部锁需要逐项规定恢复方法，不能把应用持有的互斥锁一律解锁。按 [fork 的多线程约束](https://man7.org/linux/man-pages/man2/fork.2.html)，子进程在 exec 前只调用异步信号安全的函数。现有重建文件表和 stdio 的路径还需审查分配和加锁行为。
 
 最小测试让线程 A 等待管道，线程 B 发起 fork。子进程只用预先准备的描述符写入一次并退出。父进程的 A 应只被唤醒一次，B 仍能继续。再交换调用者，验证实现没有把主线程写死为唯一能恢复的线程。
@@ -352,3 +367,6 @@ r[redox.user.fork.hooks]
 [worker-program]: https://github.com/TongmingLAIC/KMiri-rs/blob/e9c098e6df8a004d8163c1d463b519d9bb4a3c96/user-programs/redox/original.rs#L390-L436
 [worker-kernel]: https://github.com/KMiri-rs/Redox/blob/602af600604e22ab85502a2588868a91058b0687/src/startup/memory/kmiri/user.rs#L184-L293
 [worker-end]: https://github.com/KMiri-rs/KMiri/blob/e0f47390784da8f721b6223ce9cb7cb219245f9c/src/shims/kmiri_user_flow.rs#L518-L552
+
+[worker-timer]: https://github.com/KMiri-rs/Redox/blob/e16a94a403c5dcd6ee339a7bb6fe79762bac279d/src/startup/memory/kmiri/schedule.rs#L56-L66
+[worker-idle]: https://github.com/KMiri-rs/Redox/blob/e16a94a403c5dcd6ee339a7bb6fe79762bac279d/src/startup/memory/kmiri/user.rs#L376-L391
