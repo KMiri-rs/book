@@ -60,7 +60,7 @@ r[redox.user.acid.fork]
 r[redox.user.acid.native]
 
 1. **确认符号实际落到哪里。** ACID 使用的 Rust `libc` crate 提供外部函数声明。以 `libc::fork()` 为例，需要确认调用进入 Redox 的 relibc 实现。现有测试通过 Rust 模块路径直接调用库函数，尚不能据此证明外部符号已解析到同一实现。
-2. **恢复普通 Rust 调用栈。** [进程测试][proc]在 `fork()` 返回后按 PID 分支。要保留上游控制流，需支持[完整栈与私有分配继承](fork.md#r-redox.user.fork.stack)，还要让等待和退出经过相应的进程管理路径。带 exec 的入口还依赖可执行文件和进程映像替换。
+2. **恢复普通 Rust 调用栈。** [进程测试][proc]在 `fork()` 返回后按 PID 分支。[单线程栈与私有分配继承](fork.md#r-redox.user.fork.stack)已通过嵌套调用验证。保留上游控制流还需要等待和退出经过相应的进程管理路径。带 exec 的入口还依赖可执行文件和进程映像替换。
 3. **按调用路径取证。** 对使用 `std::thread`、`nix`、`libredox` 或直接使用 syscall 的入口，分别核对实际后端。记录是否执行了上游入口、辅助函数、循环和断言，区分原件、等价翻译和缩小规模的调试场景。后续统计沿用[上游 ID 去重规则](../redox.md#r-redox.coverage.system)。
 
 [recipe]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/recipes/tests/acid/recipe.toml

@@ -534,9 +534,9 @@ r[redox.user.library.coverage]
 ### 管道测试如何验证 fork
 r[redox.user.fork]
 
-`pipe` 的两个版本都能打印 `Hello World!`。只有原始库版本会进入 relibc 的 `fork`，由 Redox 复制文件表和用户映射，让子任务从同一调用点以零恢复。当前 Rust 测试用闭包提供子分支，子任务启动时有自己的解释器栈。
+`pipe` 的两个版本都能打印 `Hello World!`。只有原始库版本会进入 relibc 的 `fork`，由 Redox 复制文件表和用户映射，让子任务从同一调用点以零恢复。父子任务直接从同一行 `unistd::fork()` 返回，子任务有独立的 MIR 栈、堆和线程局部状态。
 
-[Redox 的 fork 设计与管道测试](redox-userspace-support/fork.md)对照[源码与实测日志](redox-userspace-support/fork.md#r-redox.user.fork.example)说明如何验证这条路径，并列出[完整栈复制、多线程和回调的后续设计](redox-userspace-support/fork.md#r-redox.user.fork.future)。
+[Redox 的 fork 设计与管道测试](redox-userspace-support/fork.md)对照[源码与实测日志](redox-userspace-support/fork.md#r-redox.user.fork.example)说明如何验证这条路径，并列出[栈复制的验证结果与多线程和回调的后续设计](redox-userspace-support/fork.md#r-redox.user.fork.future)。
 
 ### 复现原始库测试并检查执行证据
 r[redox.user.evidence]
@@ -674,7 +674,7 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/ftruncate /tmp/redox-ftrunc
 [program-build]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/build.rs#L82-L87
 [transport-read]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L29-L37
 [mapping]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L57-L116
-[pipe-library]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6c5ce2c3cd9573019af15016c75a10eeabe6f3/user-programs/redox/original.rs#L279-L325
+[pipe-library]: https://github.com/TongmingLAIC/KMiri-rs/blob/3fa4a2d2ce73f974b44f4dcb2564009299d5a8d7/user-programs/redox/original.rs#L310-L388
 [extra-programs]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L38-L55
 [acid-raw]: https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/memory.rs
 [raw-transport]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/kmiri/transport.rs#L110-L129
