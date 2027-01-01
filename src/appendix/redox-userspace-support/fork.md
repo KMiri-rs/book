@@ -191,6 +191,25 @@ bash tool/rustc-frame/check.sh
 
 **第 1 步仍未通过。** 这个原型只复制帧中的值和指针信息。还要在 KMiri 中接入该接口，复制实际分配内容，处理借用和数据竞争跟踪状态，并让子任务恢复到暂停的调用点。以下嵌套函数和去掉闭包的管道测试尚未运行。
 
+### 在 KMiri 中恢复真实用户栈
+r[redox.user.fork.restore]
+
+在聚合仓库根目录运行 [恢复检查][restore-run]。它用[固定版本的构建脚本][restore-build]单独编译 rustc-dev 提供的 rustc_const_eval，使用 Cargo 工作区包装器将其链接到 KMiri。系统工具链保持原样。普通构建不启用这项实验。
+
+```sh
+tool/rustc-frame/restore.sh
+```
+
+检查时用户流持有一块私有堆内存并执行系统调用 123。内核返回 7 时，[解释器][restore-thread]替换暂停栈，保留帧的借用保护记录和局部数据竞争时钟。实测输出如下。
+
+```text
+[kmiri user] flow 0: 123 returned 7
+[kmiri snapshot] restored 2 frames
+[kmiri user] flow 0: syscall 60(0x0, 0x0, 0x0, 0x0, 0x0, 0x0)
+```
+
+这次执行恢复到原线程，使用同一组分配和指针来源。检查通过证明了真实栈能返回并读取、释放原有堆对象。子线程的私有分配、指针重映射和两条返回路径仍需独立验证。
+
 ### 完整复制调用栈和私有分配
 r[redox.user.fork.stack]
 
@@ -278,3 +297,7 @@ r[redox.user.fork.hooks]
 [snapshot-check]: https://github.com/TongmingLAIC/KMiri-rs/blob/8b8746c5812d8552b6e1e0eaa8c58114ac8e41aa/tool/rustc-frame/check.sh
 [rustc-access]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/stack.rs#L287-L309
 [rustc-local]: https://github.com/rust-lang/rust/blob/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_const_eval/src/interpret/place.rs#L183-L201
+
+[restore-run]: https://github.com/TongmingLAIC/KMiri-rs/blob/828b543321020901ba55963155baf97e9b3f0815/tool/rustc-frame/restore.sh
+[restore-build]: https://github.com/TongmingLAIC/KMiri-rs/blob/828b543321020901ba55963155baf97e9b3f0815/tool/rustc-frame/build.sh
+[restore-thread]: https://github.com/KMiri-rs/KMiri/blob/d7dc3ef6c26296622779e552cfe89282a12a6ec6/src/concurrency/thread.rs#L255-L275
