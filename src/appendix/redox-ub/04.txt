@@ -1,0 +1,74 @@
+error[E0080]: constructing invalid value of type [u8; 24]: at [4], encountered uninitialized memory, but expected an integer
+  --> relibc/src/header/bits_pthread/mod.rs:75:51
+   |
+66 | macro_rules! pthread_assert_equal_size(
+...
+75 |             let _: Wrapped = core::mem::transmute(export.__relibc_internal_size);
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `header::bits_pthread::_` failed here
+...
+99 | pthread_assert_equal_size!(pthread_barrier_t, RlctBarrier);
+   | ---------------------------------------------------------- in this macro invocation
+
+error[E0080]: constructing invalid value of type [u8; 20]: at [4], encountered uninitialized memory, but expected an integer
+   --> relibc/src/header/bits_pthread/mod.rs:75:51
+    |
+ 66 | macro_rules! pthread_assert_equal_size(
+...
+ 75 |             let _: Wrapped = core::mem::transmute(export.__relibc_internal_size);
+    |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `header::bits_pthread::_` failed here
+...
+101 | pthread_assert_equal_size!(pthread_mutexattr_t, RlctMutexAttr);
+    | -------------------------------------------------------------- in this macro invocation
+
+error[E0080]: constructing invalid value of type [u8; 8]: at [4], encountered uninitialized memory, but expected an integer
+   --> relibc/src/header/bits_pthread/mod.rs:75:51
+    |
+ 66 | macro_rules! pthread_assert_equal_size(
+...
+ 75 |             let _: Wrapped = core::mem::transmute(export.__relibc_internal_size);
+    |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `header::bits_pthread::_` failed here
+...
+102 | pthread_assert_equal_size!(pthread_condattr_t, RlctCondAttr);
+    | ------------------------------------------------------------ in this macro invocation
+
+error[E0080]: constructing invalid value of type [u8; 32]: at [8], encountered uninitialized memory, but expected an integer
+  --> relibc/src/header/bits_pthread/mod.rs:75:51
+   |
+66 | macro_rules! pthread_assert_equal_size(
+...
+75 |             let _: Wrapped = core::mem::transmute(export.__relibc_internal_size);
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `header::bits_pthreadattr_t::_` failed here
+   |
+  ::: relibc/src/header/bits_pthreadattr-t/mod.rs:17:1
+   |
+17 | pthread_assert_equal_size!(pthread_attr_t, RlctAttr);
+   | ---------------------------------------------------- in this macro invocation
+
+error[E0080]: constructing invalid value of type [u8; 12]: at [4], encountered uninitialized memory, but expected an integer
+  --> relibc/src/header/bits_pthread/mod.rs:75:51
+   |
+66 | macro_rules! pthread_assert_equal_size(
+...
+75 |             let _: Wrapped = core::mem::transmute(export.__relibc_internal_size);
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `header::bits_threads::_` failed here
+   |
+  ::: relibc/src/header/bits_threads/mod.rs:26:1
+   |
+26 | pthread_assert_equal_size!(pthread_mutex_t, RlctMutex);
+   | ------------------------------------------------------ in this macro invocation
+
+error[E0080]: constructing invalid value of type [u8; 8]: at [4], encountered uninitialized memory, but expected an integer
+  --> relibc/src/header/bits_pthread/mod.rs:75:51
+   |
+66 | macro_rules! pthread_assert_equal_size(
+...
+75 |             let _: Wrapped = core::mem::transmute(export.__relibc_internal_size);
+   |                                                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ evaluation of `header::bits_threads::_` failed here
+   |
+  ::: relibc/src/header/bits_threads/mod.rs:27:1
+   |
+27 | pthread_assert_equal_size!(pthread_cond_t, RlctCond);
+   | ---------------------------------------------------- in this macro invocation
+
+For more information about this error, try `rustc --explain E0080`.
+error: could not compile `relibc` (lib) due to 6 previous errors
