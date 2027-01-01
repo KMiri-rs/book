@@ -345,7 +345,9 @@ assertion failed: matches!(child.status, context::Status::Dead { excp: None })
 
 主线程在地址 0x160c 等待。其他线程继续 fork 后，父进程写入同一私有页时换了物理页帧。旧实现按物理地址查找等待者，因此第一个工作线程的唤醒操作返回 0。最后一个工作线程退出时，内核仍有一个阻塞的主线程，触发退出断言。
 
-[内核修复][private-futex]让私有映射使用地址空间身份和虚拟地址作为键。等待期间持有地址空间的强引用。入队、取消、超时和唤醒使用同一种键，显式共享映射仍按物理地址同步。复测需确认唤醒返回 1，主线程完成全部 join，并保留原有退出断言。
+[内核修复][private-futex]让私有映射使用地址空间身份和虚拟地址作为键。等待期间持有地址空间的强引用。入队、取消、超时和唤醒使用同一种键，显式共享映射仍按物理地址同步。保留原有退出断言后，复测中两轮对 0x160c 的唤醒都返回 1。
+
+[单项运行器][worker-audit]以 seed 0 在原始 relibc 路径完成两轮。每轮四个工作线程各执行三次 fork，按调用线程核对正 PID、对应 waitpid 和休眠返回。两轮共 24 个子进程以状态 0 退出并被回收，24 次休眠正常返回，主线程完成 8 次 join。两轮的输出和库入口均符合预期，退出后均剩余 277 个页帧。此次记录为 `status = passed`、`actual_path = relibc`、`audit_level = pending`，尚未调整 L1 统计。
 
 ### pthread_atfork 由哪一层实现
 r[redox.user.fork.hooks]
@@ -424,3 +426,5 @@ r[redox.user.fork.hooks]
 [join-source]: https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/src/pthread/mod.rs#L262-L355
 
 [private-futex]: https://github.com/KMiri-rs/Redox/blob/f764f5fdd5ebcf898df6bd54bf5a7d95d09e5b75/src/syscall/futex.rs#L35-L310
+
+[worker-audit]: https://github.com/KMiri-rs/redox-os/blob/c531f3fbc948224e780003f8ece2e2ac15589a83/scripts/kmiri-case.py#L97-L204
