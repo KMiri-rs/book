@@ -234,6 +234,27 @@ error: internal compiler error: src/eval.rs:693:17: ending the user programs fai
 
 当前快照明确拒绝 Stacked Borrows、GenMC、含解释器同步元数据的私有分配、拆散的指针来源和活动的 `catch_unwind` 帧。
 
+### 延迟取址的局部变量误报竞争
+r[redox.user.fork.local.clock]
+
+在 Redox 目录运行 `REDOX_LIBC_MODE=original bash kmiri.sh program relibc/unistd/fork`。首次从原始 relibc 返回时，父任务得到 3，子任务得到 0。子任务随后报告了同一线程与自己的竞争。
+
+```text
+error: user program error: Data race detected between (1) creating a new allocation on thread `user flow 1` and (2) non-atomic write on thread `user flow 1` at alloc2576066
+   --> relibc/syscall/src/kmiri.rs:12:17
+    |
+    = note: (2) just happened here
+help: and (1) occurred earlier here
+   --> /home/zjp/KMiri/user-programs/redox/original.rs:284:28
+    |
+284 |         let pid = unsafe { unistd::fork() };
+    |                            ^^^^^^^^^^^^^^
+```
+
+局部变量在首次取址前只保存读写时间戳。旧实现把时间戳归给取址线程，父进程的时间值可能大于子进程当前的时钟。[修复][local-clocks]分别记录原读者和写者的向量索引，取址后将索引与时间戳一起交给内存竞争检测器。这样可以保留 fork 前后的真实访问历史。
+
+[最小回归][local-regression]先用五次系统调用推进父进程时钟，到 fork 返回后才取局部变量的地址。旧解释器会报告 子进程中的非原子写入 与同一线程的读冲突。修复后父先、子先两个顺序均通过。另用堆内自引用检查指针来源，并在单独的负例中读取未初始化的第二个字节。子进程按预期报告 `memory is uninitialized at [0x1..0x2]`，说明快照保留了该字节的初始化状态。
+
 ### 完整复制调用栈和私有分配
 r[redox.user.fork.stack]
 
@@ -329,3 +350,6 @@ r[redox.user.fork.hooks]
 [split-run]: https://github.com/TongmingLAIC/KMiri-rs/blob/4dc3a9b090d16feffeac7eb3ab4f99949fb622ab/tool/rustc-frame/fork.sh
 [split-copy]: https://github.com/KMiri-rs/KMiri/blob/58f66a7dfae57c31b012cd7b0da9e45160f11350/src/shims/kmiri_user_flow/fork.rs
 [split-address]: https://github.com/KMiri-rs/KMiri/blob/58f66a7dfae57c31b012cd7b0da9e45160f11350/src/alloc_addresses/mod.rs#L1310-L1336
+
+[local-clocks]: https://github.com/KMiri-rs/KMiri/blob/20ad88ad9384247aafded5dffeddea73a27bca79/src/concurrency/data_race.rs#L1564-L1678
+[local-regression]: https://github.com/TongmingLAIC/KMiri-rs/blob/513a60dda44623a08ab5b12512d88d5f05b35262/tool/rustc-frame/fork.rs
