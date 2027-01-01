@@ -45,38 +45,39 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 ## 新增子模块的测例与 UB 分布
 r[redox.coverage]
 
-运行原始 relibc 的 `unistd/ftruncate` 首次暴露 **1 处[运行时 UB](#r-redox.ub.fs-meta)**，根因位于内核仓库的共享 syscall 库。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#r-redox.ub.pthread)**。
+运行原始 relibc 的 `unistd/ftruncate` 首次暴露 **1 处[运行时 UB](#r-redox.ub.fs-meta)**，根因位于内核仓库的共享 syscall 库。Phase 0 运行 `c2rust` 转译的 `fcntl/fcntl` 另首次暴露 **1 处[可变参数类型不匹配 UB](#r-redox.ub.fcntl-vaarg)**，根因位于 `relibc` 的 `fcntl` 入口。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#r-redox.ub.pthread)**。
 清单外的工作线程用例和主线程回归另暴露两处运行时 UB，分别发生在 [TCB 初始化](redox-userspace-support/fork.md#r-redox.user.fork.worker.tcb)和 [join 释放 TCB](redox-userspace-support/fork.md#r-redox.user.fork.worker.join)。
 常量求值错误在测试启动前就阻止了编译，因此只计入适配阶段统计，不归到某个系统测试名下。
 
 ### 经过 Redox 内核的系统测试
 r[redox.coverage.system]
 
-[`redox-os/config/auto-test.toml`][config] 列出三个套件。按下表口径，**2,536 项运行时候选中，已有 10 个 Rust 等价场景在 KMiri 下跑通，原始程序跑通 0 项**。
-这十个场景均经过 Redox 内核启动、调度、系统调用和任务退出。每个场景重复运行两轮只计一次。
+[`redox-os/config/auto-test.toml`][config] 列出三个套件。按下表口径，**2,536 项运行时候选中，已有 15 个 Rust 等价/转译场景（10 项手写 + 5 项 Phase 0 `c2rust` 试点）在 KMiri 下跑通，原始 C/C++ 程序跑通 0 项**。
+这十五个场景均经过 Redox 内核启动、调度、系统调用和任务退出。每个场景重复运行两轮只计一次。
 
-| 测试套件 | 清单总数 | 编译与命名空间检查 | 运行时候选 | 原件跑通 | 等价跑通 | 等价数 / 清单总数 | 等价数 / 运行时候选 | 新增 UB |
+| 测试套件 | 清单总数 | 编译与命名空间检查 | 运行时候选 | 原件跑通 | 等价/转译跑通 | 通过数 / 清单总数 | 通过数 / 运行时候选 | 新增 UB |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | ACID | 49 | 0 | 49 | 0 | 1 | 2.041% | 2.041% | 0 |
-| relibc-tests | 316 | 0 | 316 | 0 | 8 | 2.532% | 2.532% | 1 |
+| relibc-tests | 316 | 0 | 316 | 0 | 13 | 4.114% | 4.114% | 2 |
 | Sortix os-test | 6,088 | 3,917 | 2,171 | 0 | 1 | 0.016% | 0.046% | 0 |
-| **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **1** |
+| **合计** | **6,453** | **3,917** | **2,536** | **0** | **15** | **0.232%** | **0.591%** | **2** |
 
-按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，默认清单内的 10 个 ID 中有 9 个调用原始 relibc。relibc 套件的 8 项和 Sortix 的单调时钟测试达到 L1。[管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)覆盖单线程父子分支和写时复制。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
+按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，默认清单内的 15 个 ID 中有 14 个调用原始 relibc。relibc 套件的 13 项（含 Phase 0 的 5 项 `c2rust` 试点，见 [Phase 0 适配记录](../kernel-userspace-redesign/phase0.md#r-userspace-redesign.phase0.overview)）和 Sortix 的单调时钟测试达到 L1。[管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)覆盖单线程父子分支和写时复制。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
 
-**清单外用例。** [单项运行器][runner]另外注册了第 11 个 ID `relibc/pthread/thread_fork`。在 [relibc 测试目录][thread-manifest]查询 `make -f Makefile.kmiri.mk CASE=pthread/thread_fork` 返回 `No Redox test selected for CASE=pthread/thread_fork`。上游有 C 源文件，默认 Redox 清单未选中它。[Rust 翻译两轮通过](redox-userspace-support/fork.md#r-redox.user.fork.worker.futex)，等级待审，故不改变上表的分子和分母。`main_fork` 和嵌套调用是补充回归。
+**清单外用例。** [单项运行器][runner]另外注册了第 16 个 ID `relibc/pthread/thread_fork`。在 [relibc 测试目录][thread-manifest]查询 `make -f Makefile.kmiri.mk CASE=pthread/thread_fork` 返回 `No Redox test selected for CASE=pthread/thread_fork`。上游有 C 源文件，默认 Redox 清单未选中它。[Rust 翻译两轮通过](redox-userspace-support/fork.md#r-redox.user.fork.worker.futex)，等级待审，故不改变上表的分子和分母。`main_fork` 和嵌套调用是补充回归。
 
-“运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价场景覆盖面，不能用作原始套件通过率。
+“运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价/转译场景覆盖面，不能用作原始套件通过率。
 UB 只统计实际跑通这些场景时首次暴露的独立根因。
 
-| 套件 | 已跑通的等价场景 ID（相对套件名） | 主要判据 |
+| 套件 | 已跑通的等价/转译场景 ID（相对套件名） | 主要判据 |
 | --- | --- | --- |
 | ACID | `efault` | 非法写缓冲区返回 EFAULT |
 | relibc-tests | `unistd/write`、`unistd/pipe` | 输出字节、管道描述符继承与 EOF |
-| relibc-tests | `unistd/dup` | 描述符共享偏移、关闭原描述符后继续读取、重定向写入 |
+| relibc-tests | `unistd/dup`、`fcntl/fcntl`（`c2rust`） | 描述符共享偏移、`F_DUPFD` 复制与重定向写入 |
 | relibc-tests | `fcntl/create` | 创建文件、写入 13 字节、重开后核对内容和 EOF |
 | relibc-tests | `unistd/fsync`、`unistd/ftruncate` | 在线 RedoxFS 同步、重开读回、扩展到 100 字节和只读拒绝 |
-| relibc-tests | `time/gettimeofday`、`sys_mman/mmap` | 时间换算、解除中间页映射后相邻页保持可用 |
+| relibc-tests | `time/gettimeofday`、`sys_mman/mmap`、`sys_mman/posix_madvise`（`c2rust`） | 时间换算、页映射隔离与 `posix_madvise` 有效/无效建议约定 |
+| relibc-tests | `string/strlen`、`stdio/sprintf`、`sys_uio/basic`（`c2rust`） | 字符串长度边界、`sprintf`/`snprintf` 截断、管道 `writev`/`readv` 与 4 项 `EINVAL` 检查 |
 | Sortix os-test | `basic/time/clock_gettime` | 单调时钟调用成功，秒和纳秒字段合法 |
 
 **清单来源与去重规则**
@@ -95,8 +96,8 @@ Cookbook 的 15 项是宿主构建工具单测，与上述十个系统测试场�
 | --- | --- | ---: | ---: | ---: | --- |
 | redox-os | Cookbook 宿主工具单测 | 15 | 0 | — | 配置 6、配方 7、构建和文件操作各 1 |
 | relibc | Rust 单元测试 | 64 | 0 | — | I/O 44、Redox exec 13、C 向量 3、网络查询 3、时间解析 1 |
-| relibc | C 程序，核对标准输出 | 200 | 原件 0，等价 6 | 1 | `unistd/dup`、`unistd/write`、`unistd/pipe`、`unistd/fsync`、`unistd/ftruncate`、`fcntl/create`（后三项上游期望标准输出为空） |
-| relibc | C 程序，仅检查退出状态 | 116 | 原件 0，等价 2 | 0 | `time/gettimeofday`、`sys_mman/mmap` |
+| relibc | C 程序，核对标准输出 | 200 | 原件 0，等价/转译 10 | 2 | `unistd/dup`、`unistd/write`、`unistd/pipe`、`unistd/fsync`、`unistd/ftruncate`、`fcntl/create`、`string/strlen`、`stdio/sprintf`、`fcntl/fcntl`、`sys_uio/basic` |
+| relibc | C 程序，仅检查退出状态 | 116 | 原件 0，等价/转译 3 | 0 | `time/gettimeofday`、`sys_mman/mmap`、`sys_mman/posix_madvise` |
 | relibc | C 程序，交互输入 | 0 | 0 | — | Redox 配置排除依赖 expect 的 getpass |
 | redoxfs | 上游库内单元测试 | 38 | 4 | 0 | 目录追加、空目录、H-tree 分裂、删除至空 |
 | redoxfs | 上游集成测试，直接使用内存盘 | 3 | 0 | — | 批量文件操作和两项重命名测试 |
@@ -166,7 +167,7 @@ r[redox.machine.block]
 ## 适配期间的未定义行为
 r[redox.ub]
 
-从 Redox 分支起点 `f01a561d` 起，共记录 **7 处独立 UB**。其中 6 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
+从 Redox 分支起点 `f01a561d` 起，共记录 **8 处独立 UB**。其中 7 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
 按首次暴露的独立根因计数，同一宏的多次展开和同一问题的重复运行都只计一次。
 
 | 首次暴露阶段 | UB 数量 | 案例与修复位置 |
@@ -178,7 +179,8 @@ r[redox.ub]
 | 2A 扩展：运行原始 relibc | 1 | [05 文件调用元数据对齐](#r-redox.ub.fs-meta) · Redox `54bcd759` |
 | 2A 扩展：启动工作线程 | 1 | [06 适配层保存的 TCB 指针失效](redox-userspace-support/fork.md#r-redox.user.fork.worker.tcb) · relibc `d61c55c3` |
 | 2A 扩展：主线程回收工作线程 | 1 | [07 join 释放受保护的线程记录](redox-userspace-support/fork.md#r-redox.user.fork.worker.join) · relibc `b55a77cc` |
-| **合计** | **7** | 运行时 6 处，编译期 1 处 |
+| Phase 0：运行 `c2rust` 转译的 `fcntl/fcntl` | 1 | [08 fcntl 可变参数类型不匹配](#r-redox.ub.fcntl-vaarg) · relibc `c6e1d694` |
+| **合计** | **8** | 运行时 7 处，编译期 1 处 |
 
 其中第 06 项发生在临时构建的线程适配代码中。第 07 项涉及 relibc 的线程回收实现。解释器的[局部变量时钟误报](redox-userspace-support/fork.md#r-redox.user.fork.local.clock)、定时中断未注册和写时复制后的 futex 唤醒失败均未计为程序 UB。
 
@@ -441,6 +443,50 @@ fn main() {
 Redox 提交 `54bcd759` 将 [`StdFsCallMeta`][metadata] 改为 `#[repr(C)]`。已有的 7 个保留字节填满首个字，编译期断言检查结构体对齐与 `u64` 相同、总长 24 字节、两个参数偏移为 8 和 16。传输布局保持不变。
 
 按[原始库命令](redox-userspace-support.md#r-redox.user.program.modes)串行复测。两个结果文件中 [`Redox/syscall/src/data.rs`][metadata] 的 SHA-256 均与修复提交一致。`ftruncate` 和 `fsync` 各通过两轮 L1 检查，每轮回收后均为 277 帧。两者共用文件调用元数据，只统计一处根因。
+
+### fcntl 按 64 位整数读取 C 调用方传入的 32 位可变参数
+r[redox.ub.fcntl-vaarg]
+
+**原始诊断输出**
+
+Phase 0 运行由 `c2rust` 转译的 `relibc/fcntl/fcntl`（在线 RedoxFS）时，程序执行 `fcntl(newfd, F_DUPFD, 0)` 进入 `relibc::header::fcntl::fcntl`，KMiri 立即报告可变参数类型不匹配：
+
+```text
+error: user program error: va_arg type mismatch: requested `u64` is incompatible with next argument of type `i32`
+   --> relibc/src/header/fcntl/mod.rs:124:53
+```
+
+<details><summary>展开完整原始诊断</summary>
+
+```text
+{{#include redox-ub/08.txt}}
+```
+
+</details>
+
+**原因**
+
+`relibc/src/header/fcntl/mod.rs` 原实现用单个 `match` 分支处理 `F_DUPFD`、`F_DUPFD_CLOEXEC`、`F_SETFD`、`F_SETFL` 以及 6 个文件锁命令，一律调用 `__valist.next_arg::<c_ulonglong>()`（64 位 `u64`）。POSIX 规定描述符与标志命令的第三个可变参数为 `int`（32 位 `c_int`），文件锁命令为 `struct flock *`。以更宽的 `u64` 读取 C 调用方传入的 `int` 属于未定义行为，且可能读入高 32 位脏数据。此前手写的 `unistd/dup` 经 `unistd::dup` 直接调用 `Sys::fcntl`，未走 C 可变参数入口，因此首次由 `c2rust` 试点暴露。
+
+**最小复现**
+
+在聚合仓库中按上文命令在 KMiri 下运行：
+
+```rust,ignore
+unsafe extern "C" fn fcntl_like(_fd: i32, mut args: ...) -> u64 {
+    unsafe { args.next_arg::<u64>() }
+}
+
+fn main() {
+    unsafe { fcntl_like(4, 0i32) };
+}
+```
+
+实测立即报出同类 `va_arg type mismatch: requested u64 is incompatible with next argument of type i32` 错误；将读取类型改为 `i32` 后正常退出。
+
+**修复与复测**
+
+`relibc` 独立提交 `c6e1d694` 改为按命令读取 POSIX 约定类型：`F_DUPFD | F_SETFD | F_SETFL | F_DUPFD_CLOEXEC` 调用 `__valist.next_arg::<c_int>() as u32 as c_ulonglong`，`F_GETLK | F_SETLK | F_SETLKW | F_OFD_GETLK | F_OFD_SETLK | F_OFD_SETLKW` 调用 `__valist.next_arg::<*mut flock>() as usize as c_ulonglong`，其余命令保持 `0`。修复后 `relibc/fcntl/fcntl` 与 `relibc/unistd/write` 串行复测均通过两轮 L1 审计，详见 [Phase 0 适配记录](../kernel-userspace-redesign/phase0.md#r-userspace-redesign.phase0.ub08)。
 
 ## 上游同步后的回归
 r[redox.upstream]

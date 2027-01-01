@@ -23,6 +23,7 @@
   - [解释执行内核的原生用户态测试](./core-design/kernel-userspace.md)
     - [现状评估与推进瓶颈](./core-design/kernel-userspace-review.md)
     - [系统库与用户态测试重新设计](./kernel-userspace-redesign.md)
+      - [Phase 0：测例清单治理与 C 转译试点](./kernel-userspace-redesign/phase0.md)
   - [中断模拟](./core-design/kernel-interrupts.md)
   - [多核与 SMP 模拟](./core-design/kernel-smp.md)
   - [定时器与设备事件](./core-design/kernel-timers-events.md)

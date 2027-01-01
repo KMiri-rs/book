@@ -1,0 +1,43 @@
+[relibc] fcntl::fcntl
+error: user program error: va_arg type mismatch: requested `u64` is incompatible with next argument of type `i32`
+   --> relibc/src/header/fcntl/mod.rs:124:53
+    |
+    = note: user program error occurred here
+    |
+    = help: this indicates a bug in the program: it performed an invalid operation, and caused Undefined Behavior
+    = help: see https://doc.rust-lang.org/nightly/reference/behavior-considered-undefined.html for further information
+    = note: this is on thread `user flow 1`
+    = note: stack backtrace:
+            0: relibc::header::fcntl::fcntl
+                at relibc/src/header/fcntl/mod.rs:124:54: 124:88
+            1: redox_console::c2mir::fcntl_fcntl::main_0
+                at /home/zjp/KMiri/user-programs/redox/c2mir/fcntl_fcntl.rs:138:42: 138:88
+            2: redox_console::c2mir::fcntl_fcntl::run
+                at /home/zjp/KMiri/user-programs/redox/c2mir/fcntl_fcntl.rs:200:14: 200:22
+            3: redox_console::c2mir::run
+                at /home/zjp/KMiri/user-programs/redox/c2mir/mod.rs:15:33: 15:51
+            4: redox_console::original::run_c2mir_case::{closure#0}
+                at /home/zjp/KMiri/user-programs/redox/original.rs:200:18: 200:41
+            5: relibc::header::stdio::default::kmiri_stdout::<{closure@redox_console::original::run_c2mir_case::{closure#0}}>
+                at relibc/src/header/stdio/default.rs:74:5: 74:8
+            6: relibc::kmiri::with_files::<{closure@redox_console::original::run_c2mir_case::{closure#0}}>::{closure#0}
+                at relibc/src/kmiri.rs:44:9: 44:46
+            7: relibc::kmiri::with_runtime::<{closure@relibc::kmiri::with_files<{closure@redox_console::original::run_c2mir_case::{closure#0}}>::{closure#0}}>
+                at relibc/src/kmiri.rs:18:5: 18:8
+            8: relibc::kmiri::with_files::<{closure@redox_console::original::run_c2mir_case::{closure#0}}>
+                at relibc/src/kmiri.rs:29:5: 51:7
+            9: redox_console::original::run_c2mir_case
+                at /home/zjp/KMiri/user-programs/redox/original.rs:199:5: 207:7
+            10: redox_console::ipc::client
+                at /home/zjp/KMiri/user-programs/redox/ipc.rs:148:20: 148:63
+            11: redox_console::client
+                at /home/zjp/KMiri/user-programs/redox/console.rs:49:5: 49:18
+note: the last function in that backtrace got called indirectly due to this code
+   --> src/startup/memory/kmiri/user.rs:105:13
+    |
+105 |             kern_miri_user_step(id, &mut position, &mut entry);
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+note: some details are omitted, run with `MIRIFLAGS=-Zmiri-backtrace=full` for a verbose backtrace
+
+error: aborting due to 1 previous error
