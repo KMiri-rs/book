@@ -296,7 +296,39 @@ error: all started CPUs are halted and no interrupt can wake them: cpu 0 (`unnam
 
 在一个确定的调度点取得进程快照。父进程保留全部线程，子进程仅恢复调用线程，给它新的任务身份，不继承其他线程的可运行队列项、等待关系或计时器回调。库内部锁需要逐项规定恢复方法，不能把应用持有的互斥锁一律解锁。按 [fork 的多线程约束](https://man7.org/linux/man-pages/man2/fork.2.html)，子进程在 exec 前只调用异步信号安全的函数。现有重建文件表和 stdio 的路径还需审查分配和加锁行为。
 
-最小测试让线程 A 等待管道，线程 B 发起 fork。子进程只用预先准备的描述符写入一次并退出。父进程的 A 应只被唤醒一次，B 仍能继续。再交换调用者，验证实现没有把主线程写死为唯一能恢复的线程。
+#### join 释放仍受保护的线程记录
+r[redox.user.fork.worker.join]
+
+在 Redox 目录运行 `REDOX_LIBC_MODE=original bash kmiri.sh program relibc/pthread/main_fork`。[主线程用例][leader-entry]让工作线程阻塞在管道读端。主线程调用 fork，子进程写一个字节后以状态 7 退出。父进程取得编码后的状态，再次等待同一 PID 得到 `ECHILD`。此时 join 释放 TCB 触发以下诊断。
+
+```text
+error: user program error: deallocation through <8956817> at alloc2286555[0x54c] is forbidden
+   --> src/allocator/linked_list.rs:62:24
+    |
+ 62 |                 return user::dealloc(ptr, layout.size(), layout.align());
+    |                        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ user program error occurred here
+    |
+    = help: this indicates a potential bug in the program: it performed an invalid operation, but the Tree Borrows rules it violated are still experimental
+    = help: see https://github.com/rust-lang/unsafe-code-guidelines/blob/master/wip/tree-borrows.md for further information
+    = help: the accessed tag <8956817> is foreign to the protected tag <8955978> (i.e., it is not a child)
+    = help: this deallocation (acting as a foreign write access) would cause the protected tag <8955978> (currently Frozen) to become Disabled
+    = help: protected tags must never be Disabled
+help: the accessed tag <8956817> was created here
+   --> /home/zjp/KMiri/user-programs/redox/original.rs:469:20
+    |
+469 |         assert_eq!(pthread_join(thread, &mut result), 0);
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+help: the protected tag <8955978> was created here, in the initial state Cell
+   --> /home/zjp/KMiri/user-programs/redox/original.rs:469:20
+    |
+469 |         assert_eq!(pthread_join(thread, &mut result), 0);
+    |                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    = note: this is on thread `user flow 0`
+```
+
+`Pthread` 嵌在 TCB 中。join 和释放函数都接收了共享引用参数，Tree Borrows 会保护参数直到函数返回。分配器释放整块 TCB 时也释放了受保护的字段。[修复][join-source]用裸指针传递待回收的线程句柄，只在读取等待结果时借用 waitval，释放前取出线程 ID 和分配地址。
+
+两轮分别回收 PID 4 和 7，第二次等待均返回 -10。两轮 join 都取得读线程的返回值 42，父进程关闭管道两端，退出后均剩余 277 个页帧。
 
 ### pthread_atfork 由哪一层实现
 r[redox.user.fork.hooks]
@@ -370,3 +402,6 @@ r[redox.user.fork.hooks]
 
 [worker-timer]: https://github.com/KMiri-rs/Redox/blob/e16a94a403c5dcd6ee339a7bb6fe79762bac279d/src/startup/memory/kmiri/schedule.rs#L56-L66
 [worker-idle]: https://github.com/KMiri-rs/Redox/blob/e16a94a403c5dcd6ee339a7bb6fe79762bac279d/src/startup/memory/kmiri/user.rs#L376-L391
+
+[leader-entry]: https://github.com/TongmingLAIC/KMiri-rs/blob/32ea5c9010c17d8f5820bbce681691b5039c6243/user-programs/redox/original.rs#L438-L474
+[join-source]: https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/src/pthread/mod.rs#L262-L355
