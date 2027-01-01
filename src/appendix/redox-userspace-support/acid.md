@@ -51,8 +51,8 @@ r[redox.user.acid.fork]
 
 | 用例 | 要验证的行为 | 当前状态 |
 | --- | --- | --- |
-| relibc [`unistd/pipe.c`][pipe] | 父子各关闭一端，子写父读，检查 12 字节消息 | [单线程 Rust 翻译](fork.md#r-redox.user.fork.example)已通过。额外检查 EOF 和页隔离，仍显式提供子分支。 |
-| relibc [`pthread/thread_fork.c`][thread-fork] | 4 个线程各循环 3 次，调用 fork，子进程退出，父端等待，最后汇合线程 | 后续多线程验收候选。还需要线程创建、等待、退出和回收。 |
+| relibc [`unistd/pipe.c`][pipe] | 父子各关闭一端，子写父读，检查 12 字节消息 | [单线程 Rust 翻译](fork.md#r-redox.user.fork.example)已通过。父子从同一个 fork 调用点返回，额外检查 EOF 和页隔离。 |
+| relibc [`pthread/thread_fork.c`][thread-fork] | 4 个线程各循环 3 次，调用 fork，子进程退出，父端等待，最后汇合线程 | [Rust 翻译已通过两轮](fork.md#r-redox.user.fork.worker.futex)，共回收 24 个子进程，等级待审。 |
 | ACID [`fork_serial_bench`][proc] | 非 exec 版本循环 1024 次，调用 `libc::fork`，子进程调用 `std::process::exit`，父端调用 `libc::waitpid` | 尚未运行原始入口。缩小循环次数只适合调试，不能计为上游原件通过。 |
 | ACID [`pipe`][acid-pipe] | 用 `libredox` 取得管道端点，线程配合屏障检查管道饱和与短写 | 尚未适配。这个同名测试不由 relibc 的管道用例覆盖。 |
 
@@ -60,12 +60,12 @@ r[redox.user.acid.fork]
 r[redox.user.acid.native]
 
 1. **确认符号实际落到哪里。** ACID 使用的 Rust `libc` crate 提供外部函数声明。以 `libc::fork()` 为例，需要确认调用进入 Redox 的 relibc 实现。现有测试通过 Rust 模块路径直接调用库函数，尚不能据此证明外部符号已解析到同一实现。
-2. **恢复普通 Rust 调用栈。** [进程测试][proc]在 `fork()` 返回后按 PID 分支。[单线程栈与私有分配继承](fork.md#r-redox.user.fork.stack)已通过嵌套调用验证。保留上游控制流还需要等待和退出经过相应的进程管理路径。带 exec 的入口还依赖可执行文件和进程映像替换。
+2. **恢复普通 Rust 调用栈。** [进程测试][proc]在 `fork()` 返回后按 PID 分支。[单线程栈与私有分配继承](fork.md#r-redox.user.fork.stack)已通过嵌套调用验证。多线程用例已验证引导服务上的正 PID 等待和退出。ACID 的标准库退出和外部 waitpid 符号路径仍需验证。带 exec 的入口还依赖可执行文件和进程映像替换。
 3. **按调用路径取证。** 对使用 `std::thread`、`nix`、`libredox` 或直接使用 syscall 的入口，分别核对实际后端。记录是否执行了上游入口、辅助函数、循环和断言，区分原件、等价翻译和缩小规模的调试场景。后续统计沿用[上游 ID 去重规则](../redox.md#r-redox.coverage.system)。
 
 [recipe]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/recipes/tests/acid/recipe.toml
 [bins]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/recipes/tests/acid-bins/recipe.toml
-[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
+[runner]: https://github.com/KMiri-rs/redox-os/blob/c531f3fbc948224e780003f8ece2e2ac15589a83/scripts/kmiri-case.py
 [registry]: https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/main.rs#L53-L159
 [efault]: https://github.com/redox-os/acid/blob/7bac8bcf0f4022f5de4b9ab0cd6dcd306d464f2e/src/memory.rs#L512-L515
 [translated]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f6c5ce2c3cd9573019af15016c75a10eeabe6f3/user-programs/redox/original.rs#L39-L46

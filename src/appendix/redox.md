@@ -5,7 +5,7 @@ r[redox.overview]
 
 内核从 Redox `f01a561d` 切出 `kmiri-kernel`。已验证 x86-64 单核和双核、AArch64 单核，使用
 `nightly-2026-11-16` 和仓库内 KMiri。若工具链尚未安装 fork，在聚合仓库执行
-`(cd kmiri && ./miri install)`。构建脚本需要 NASM。
+`(cd kmiri && ./miri install)`。构建脚本需要 NASM。涉及原始库 fork 的用例还需固定版本的 `rustc-dev`。未显式指定 `MIRI` 时，[启动脚本][fork-run]为这些用例调用[带帧快照补丁的构建流程](../core-design/kernel-userspace.md#r-kernel-userspace.snapshot)。
 
 ## 定向回归
 r[redox.regression]
@@ -46,6 +46,7 @@ test-relibc 和 test-acid 依赖 Redoxer 和系统镜像，未接入这两条路
 r[redox.coverage]
 
 运行原始 relibc 的 `unistd/ftruncate` 首次暴露 **1 处[运行时 UB](#r-redox.ub.fs-meta)**，根因位于内核仓库的共享 syscall 库。编译 relibc 原始 Rust 实现时另发现 **1 处[常量求值 UB](#r-redox.ub.pthread)**。
+清单外的工作线程用例和主线程回归另暴露两处运行时 UB，分别发生在 [TCB 初始化](redox-userspace-support/fork.md#r-redox.user.fork.worker.tcb)和 [join 释放 TCB](redox-userspace-support/fork.md#r-redox.user.fork.worker.join)。
 常量求值错误在测试启动前就阻止了编译，因此只计入适配阶段统计，不归到某个系统测试名下。
 
 ### 经过 Redox 内核的系统测试
@@ -61,7 +62,9 @@ r[redox.coverage.system]
 | Sortix os-test | 6,088 | 3,917 | 2,171 | 0 | 1 | 0.016% | 0.046% | 0 |
 | **合计** | **6,453** | **3,917** | **2,536** | **0** | **10** | **0.155%** | **0.394%** | **1** |
 
-按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，10 个 ID 中有 9 个调用原始 relibc。relibc 套件的 8 项和 Sortix 的单调时钟测试达到 L1。[管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)覆盖单线程父子分支和写时复制。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
+按[用户态阶段 3 的实际执行路径](redox-userspace-support.md#r-redox.user.library.coverage)统计，默认清单内的 10 个 ID 中有 9 个调用原始 relibc。relibc 套件的 8 项和 Sortix 的单调时钟测试达到 L1。[管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)覆盖单线程父子分支和写时复制。ACID 的非法地址测试保留原始 Redox syscall 接口，按 `raw-abi` 单列。上表仍按已有 Rust 场景统计，升级路径不增加测试总数。
+
+**清单外用例。** [单项运行器][runner]另外注册了第 11 个 ID `relibc/pthread/thread_fork`。在 [relibc 测试目录][thread-manifest]查询 `make -f Makefile.kmiri.mk CASE=pthread/thread_fork` 返回 `No Redox test selected for CASE=pthread/thread_fork`。上游有 C 源文件，默认 Redox 清单未选中它。[Rust 翻译两轮通过](redox-userspace-support/fork.md#r-redox.user.fork.worker.futex)，等级待审，故不改变上表的分子和分母。`main_fork` 和嵌套调用是补充回归。
 
 “运行时候选”按测试入口分类，尚未逐项确认是否触发系统调用。两个百分比衡量等价场景覆盖面，不能用作原始套件通过率。
 UB 只统计实际跑通这些场景时首次暴露的独立根因。
@@ -163,7 +166,7 @@ r[redox.machine.block]
 ## 适配期间的未定义行为
 r[redox.ub]
 
-从 Redox 分支起点 `f01a561d` 起，共记录 **5 处独立 UB**。其中 4 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
+从 Redox 分支起点 `f01a561d` 起，共记录 **7 处独立 UB**。其中 6 处由 KMiri 在运行时发现，1 处由 rustc 在编译 relibc 的常量求值阶段发现。
 按首次暴露的独立根因计数，同一宏的多次展开和同一问题的重复运行都只计一次。
 
 | 首次暴露阶段 | UB 数量 | 案例与修复位置 |
@@ -173,7 +176,11 @@ r[redox.ub]
 | 路线图 0、1、2A（系统调用对照）、2B、3、4、5 | 各 0 | [逐阶段统计与验证范围](redox-roadmap.md#r-redox.roadmap.scope) |
 | 2A 扩展：编译 relibc 原始实现 | 1 | [04 pthread 布局检查](#r-redox.ub.pthread) · relibc `e33efe2c` |
 | 2A 扩展：运行原始 relibc | 1 | [05 文件调用元数据对齐](#r-redox.ub.fs-meta) · Redox `54bcd759` |
-| **合计** | **5** | 运行时 4 处，编译期 1 处 |
+| 2A 扩展：启动工作线程 | 1 | [06 适配层保存的 TCB 指针失效](redox-userspace-support/fork.md#r-redox.user.fork.worker.tcb) · relibc `d61c55c3` |
+| 2A 扩展：主线程回收工作线程 | 1 | [07 join 释放受保护的线程记录](redox-userspace-support/fork.md#r-redox.user.fork.worker.join) · relibc `b55a77cc` |
+| **合计** | **7** | 运行时 6 处，编译期 1 处 |
+
+其中第 06 项发生在临时构建的线程适配代码中。第 07 项涉及 relibc 的线程回收实现。解释器的[局部变量时钟误报](redox-userspace-support/fork.md#r-redox.user.fork.local.clock)、定时中断未注册和写时复制后的 futex 唤醒失败均未计为程序 UB。
 
 分支起点已包含的 RMM 非对齐访问修复
 `89b24c4a` 不计入本轮。初始帧引用计数断言（`2ca9165b`）、浮点状态缓冲区泄漏
@@ -455,7 +462,10 @@ r[redox.audit]
 [metadata]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/syscall/src/data.rs#L180-L226
 [pthread]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/header/bits_pthread/mod.rs
 [recipe]: https://github.com/KMiri-rs/redox-os/blob/f3d93d17f7bb3ea4d7a944d4f74c4918d46fa268/recipes/tests/os-test-bins/recipe.toml
-[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
+[runner]: https://github.com/KMiri-rs/redox-os/blob/c531f3fbc948224e780003f8ece2e2ac15589a83/scripts/kmiri-case.py
 [setup]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/prepare.py
 [sortix]: https://gitlab.com/sortix/os-test/-/tree/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134
 [std-fs]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/redox-rt/src/sys.rs#L861-L870
+
+[fork-run]: https://github.com/KMiri-rs/Redox/blob/f764f5fdd5ebcf898df6bd54bf5a7d95d09e5b75/kmiri.sh#L40-L74
+[thread-manifest]: https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/tests/Makefile.kmiri.mk
