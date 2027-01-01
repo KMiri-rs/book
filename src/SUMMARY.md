@@ -20,6 +20,7 @@
     - [原语与机器描述的语义](./core-design/kernel-interface-semantics.md)
   - [内核内存分配建模](./core-design/kernel-allocation.md)
   - [页表与地址翻译模拟](./core-design/kernel-page-tables.md)
+  - [解释执行内核的原生用户态测试](./core-design/kernel-userspace.md)
   - [中断模拟](./core-design/kernel-interrupts.md)
   - [多核与 SMP 模拟](./core-design/kernel-smp.md)
   - [定时器与设备事件](./core-design/kernel-timers-events.md)

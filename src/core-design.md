@@ -4,6 +4,8 @@
 
 实现现状以 KMiri commit [`313f646`][kmiri] 为准，四个内核的提交号见[内核接口](core-design/kernel-interface.md)。四个内核用到的机制不一样多：星绽和 DragonOS 开页表、有页帧层、能跑多核；Tock 和 BlueOS 的配置关掉页表（`page_table = false`），没有页帧层，分配器管理的内存由机器描述里的 `[[pool]]` 给出，BlueOS 配两个 CPU，Tock 单核。下文说明的是模型提供的语义，不等于完整硬件仿真。
 
+要从用户程序发起系统调用并追踪内核返回后的分支，可先读[解释执行内核的原生用户态测试](core-design/kernel-userspace.md)。该章单独标注 Redox 适配所用的解释器和系统库版本。
+
 ## 设计思路：Mirch 伪 CPU 架构
 r[core.approach]
 

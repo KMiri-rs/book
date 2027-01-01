@@ -1,7 +1,7 @@
 # Redox 的 fork 设计与管道测试
 r[redox.user.fork.design]
 
-[阶段 3](../redox-userspace-support.md#r-redox.user.libc.integration) 的单线程测试直接调用 relibc 的 `unistd::fork()`。Redox 创建子任务，KMiri 复制暂停的 MIR 调用栈。父任务收到子 PID，子任务在同一行收到零，两边都沿原函数返回。
+[阶段 3](../redox-userspace-support.md#r-redox.user.libc.integration) 的单线程和多线程用例直接调用 relibc 的 `unistd::fork()`。Redox 创建子任务，KMiri 复制暂停的 MIR 调用栈。父任务收到子 PID，子任务在同一行收到零，两边都沿原函数返回。
 
 | 核对项 | 证据 |
 | --- | --- |
@@ -10,7 +10,7 @@ r[redox.user.fork.design]
 | 原始库和内核 | [嵌套函数](#r-redox.user.fork.stack)连续两轮从原始库返回，父子各自释放资源 |
 | 程序语义 | [管道](#r-redox.user.fork.pipe)核对描述符、消息、EOF、共享映射和私有写入 |
 
-引导服务承担进程创建。当前范围不含原生进程管理器、[多线程 fork](#r-redox.user.fork.threads)和[回调顺序](#r-redox.user.fork.hooks)。
+引导服务承担进程创建。[主线程发起](#r-redox.user.fork.worker.join)和[工作线程发起](#r-redox.user.fork.worker.futex)两种路径均通过两轮内核测试。当前未接入完整的原生进程管理器，[回调顺序](#r-redox.user.fork.hooks)待验证。分层设计见[进程和线程的资源归属](../../core-design/kernel-userspace.md#r-kernel-userspace.handoff)。
 
 ## 已实现的单线程管道测试
 r[redox.user.fork.pipe]
@@ -63,7 +63,7 @@ python3 redox-os/scripts/kmiri-case.py relibc/unistd/pipe "$out/original" --libc
 ## 进程复制的验收进度
 r[redox.user.fork.future]
 
-以下是后续设计与验收目标。当前 `pipe` 只验证了上面的单线程路径。
+`pipe` 验证单线程路径。多线程分别用主线程发起 fork、工作线程阻塞读管道的用例和四线程循环用例验收。
 
 ### 实现顺序与验收条件
 r[redox.user.fork.order]
@@ -73,7 +73,7 @@ r[redox.user.fork.order]
 | 顺序与状态 | 目标 | 进入下一步前需要的证据 |
 | --- | --- | --- |
 | 1，定向验收通过 | [单线程栈与私有分配复制](#r-redox.user.fork.stack) | 嵌套函数直接调用 `fork()`，父子都能返回外层。子进程改写栈和堆并通知父进程后，父进程仍读到原值。去掉管道测试的显式子闭包后，消息、EOF、页隔离和退出检查仍通过。 |
-| 2，解释器验证通过 | [多线程 fork](#r-redox.user.fork.threads) | 工作线程和主线程分别发起 fork，子进程只恢复调用者。再按 [`thread_fork.c` 的测试条件](acid.md#r-redox.user.acid.fork)执行 Rust 等价入口，核对 4 个线程各 3 次创建、等待和最终汇合。 |
+| 2，两轮内核复测通过，等级待审 | [多线程 fork](#r-redox.user.fork.threads) | 工作线程和主线程分别发起 fork，子进程只恢复调用者。再按 [`thread_fork.c` 的测试条件](acid.md#r-redox.user.acid.fork)执行 Rust 等价入口，核对 4 个线程各 3 次创建、等待和最终汇合。 |
 | 3，待开始 | [`pthread_atfork` 回调](#r-redox.user.fork.hooks) | 两组回调的顺序及次数正确，跨线程注册有效。创建失败时检查父端清理、错误码和子回调缺席。 |
 
 ### 阻碍记录
@@ -236,7 +236,7 @@ r[redox.user.fork.threads]
 
 在聚合仓库运行 [线程检查][worker-test]。主线程将堆指针写入进程全局对象并启动工作线程。工作线程看到同一指针，自己的 TLS 初始值为零。它写入堆后调用 fork，子进程继承工作线程的 TLS 和堆内容，清除全局指针并释放私有副本。父进程的工作线程与主线程仍可依次运行，主线程读到工作线程写入的 12，TLS 仍为 1。
 
-[解释器][worker-flow]只为内核授权的线程启动关联进程资源。用 `.kmiri_process` 标记的运行时静态对象归进程所有，普通 TLS 归线程所有。[快照][worker-snapshot]从进程取得堆和全局对象，从调用线程取得栈和 TLS。该项已通过最小调度检查。四线程原始库验证另行记录。
+[解释器][worker-flow]只为内核授权的线程启动关联进程资源。用 `.kmiri_process` 标记的运行时静态对象归进程所有，普通 TLS 归线程所有。[快照][worker-snapshot]从进程取得堆和全局对象，从调用线程取得栈和 TLS。该项已通过最小调度检查。[四线程原始库验证](#r-redox.user.fork.worker.futex)还覆盖了内核调度、唤醒和回收。
 
 #### 在 Redox 上启动工作线程
 r[redox.user.fork.worker.start]
@@ -277,7 +277,7 @@ help: the accessed tag <7520100> later transitioned to Disabled due to a foreign
      = help: this transition corresponds to a loss of read and write permissions
 ```
 
-从临时 `&mut Tcb` 再次借用得到的裸指针存入 TLS 后，初始化代码经较早的引用写入 `thr_fd`，使新标签失效。[修复][worker-stage]让 TLS 保留创建者传入的分配指针，初始化借用只在构造过程中使用。原参数复测时，四个工作线程都能执行第一轮循环，首个子任务 4 从调用线程 3 的 13 层帧返回并退出。完整验收还要检查每轮十二次等待与四次汇合。
+从临时 `&mut Tcb` 再次借用得到的裸指针存入 TLS 后，初始化代码经较早的引用写入 `thr_fd`，使新标签失效。[修复][worker-stage]让 TLS 保留创建者传入的分配指针，初始化借用只在构造过程中使用。原参数复测时，四个工作线程都能执行第一轮循环，首个子任务 4 从调用线程 3 的 13 层帧返回并退出。后续两轮各完成十二次等待与四次汇合。
 
 #### 工作线程同时休眠时没有定时中断
 r[redox.user.fork.worker.sleep]
@@ -292,7 +292,7 @@ error: all started CPUs are halted and no interrupt can wake them: cpu 0 (`unnam
    |                                                                ^ the last CPU halted here
 ```
 
-启动时的调度检查注册过单次定时中断，用户程序分支直接进入 kmain，未执行该注册步骤。[引导入口][worker-timer]现为多线程程序单独注册一次中断入口。[空闲循环][worker-idle]先检查各任务的绝对单调时钟期限，释放临时引用，再使用最早期限设置定时器。调度器负责恢复休眠线程。复测应逐线程核对每次等待后的系统调用 162 成功返回。
+启动时的调度检查注册过单次定时中断，用户程序分支直接进入 kmain，未执行该注册步骤。[引导入口][worker-timer]现为多线程程序单独注册一次中断入口。[空闲循环][worker-idle]先检查各任务的绝对单调时钟期限，释放临时引用，再使用最早期限设置定时器。调度器负责恢复休眠线程。两轮复测按执行流核对了全部 24 次系统调用 162，均返回 0。
 
 在一个确定的调度点取得进程快照。父进程保留全部线程，子进程仅恢复调用线程，给它新的任务身份，不继承其他线程的可运行队列项、等待关系或计时器回调。库内部锁需要逐项规定恢复方法，不能把应用持有的互斥锁一律解锁。按 [fork 的多线程约束](https://man7.org/linux/man-pages/man2/fork.2.html)，子进程在 exec 前只调用异步信号安全的函数。现有重建文件表和 stdio 的路径还需审查分配和加锁行为。
 
@@ -347,7 +347,7 @@ assertion failed: matches!(child.status, context::Status::Dead { excp: None })
 
 [内核修复][private-futex]让私有映射使用地址空间身份和虚拟地址作为键。等待期间持有地址空间的强引用。入队、取消、超时和唤醒使用同一种键，显式共享映射仍按物理地址同步。保留原有退出断言后，复测中两轮对 0x160c 的唤醒都返回 1。
 
-[单项运行器][worker-audit]以 seed 0 在原始 relibc 路径完成两轮。每轮四个工作线程各执行三次 fork，按调用线程核对正 PID、对应 waitpid 和休眠返回。两轮共 24 个子进程以状态 0 退出并被回收，24 次休眠正常返回，主线程完成 8 次 join。两轮的输出和库入口均符合预期，退出后均剩余 277 个页帧。此次记录为 `status = passed`、`actual_path = relibc`、`audit_level = pending`，尚未调整 L1 统计。
+[单项运行器][worker-audit]以 seed 0 在原始 relibc 路径完成两轮。运行时内核版本为 `52c82f6d` 加 `src/syscall/futex.rs` 的修复，随后提交为 [f764f5fd][private-futex]。每轮四个工作线程各执行三次 fork，按调用线程核对正 PID、对应 waitpid 和休眠返回。两轮共 24 个子进程以状态 0 退出并被回收，24 次休眠正常返回，主线程完成 8 次 join。两轮的输出和库入口均符合预期，退出后均剩余 277 个页帧。此次记录为 `status = passed`、`actual_path = relibc`、`audit_level = pending`，尚未调整 L1 统计。
 
 ### pthread_atfork 由哪一层实现
 r[redox.user.fork.hooks]
@@ -360,7 +360,7 @@ r[redox.user.fork.hooks]
 | KMiri | 解释函数指针调用，保持注册表、链表节点和指针在子进程中有效，恢复调用线程的栈与 TLS。 |
 | Redox | 创建并调度子任务，建立父子独立的私有映射和可继承的文件描述符。内核无需识别回调名称或数量。 |
 
-多线程 fork 通过后，再用单线程用例检查回调顺序，随后验证跨线程注册。当前 [`pthread_atfork`][fork-hooks] 将三类回调追加到线程局部链表，[`fork`][fork-libc] 正向遍历准备回调。新建子执行流也不会自动继承父线程的注册表。仅看见 `fork::child` 不能证明任何用户回调已执行。
+多线程 fork 已通过定向复测。下一步先用单线程用例检查回调顺序，再验证跨线程注册。当前 [`pthread_atfork`][fork-hooks] 将三类回调追加到线程局部链表，[`fork`][fork-libc] 正向遍历准备回调。快照会复制调用线程的 TLS，但无法从调用者的 TLS 取得其他线程注册的回调。创建失败时，现有分支还会跳过 parent 回调。仅看见 `fork::child` 不能证明任何用户回调已执行。
 
 按 [pthread_atfork 的顺序约定](https://man7.org/linux/man-pages/man3/pthread_atfork.3.html)，将注册表归属进程，在调用时取得稳定快照，释放注册表锁后执行回调。先注册 A，再注册 B，用预先打开的管道写入短标记，分别核对以下顺序。
 
@@ -375,9 +375,9 @@ r[redox.user.fork.hooks]
 [fork-audit]: https://github.com/KMiri-rs/redox-os/blob/f25b8553b0fd2d9aef0032d2b0c27992bdce82ce/scripts/kmiri-case.py#L65-L90
 [fork-build]: https://github.com/KMiri-rs/relibc/blob/7b9cb77c11c59352e78dd63378de43b7dad2abb5/kmiri/prepare.py#L60-L74
 [fork-flow]: https://github.com/KMiri-rs/KMiri/blob/e38743844f18c1d3b2bb440095fa755318fd0c84/src/shims/kmiri_user_flow.rs#L364-L391
-[fork-hooks]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/src/header/pthread/mod.rs#L96-L166
+[fork-hooks]: https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/src/header/pthread/mod.rs#L96-L166
 [fork-kernel]: https://github.com/KMiri-rs/Redox/blob/3e90de98bf78822b0121deb2e5eebfc0e2f61062/src/startup/memory/kmiri/user.rs#L162-L198
-[fork-libc]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/src/header/unistd/mod.rs#L464-L479
+[fork-libc]: https://github.com/KMiri-rs/relibc/blob/b55a77cca1d23339e4a846a4680aff808024d28a/src/header/unistd/mod.rs#L464-L479
 [fork-locks]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/kmiri/transport.rs#L92-L108
 [fork-pal]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/src/platform/redox/mod.rs#L491-L503
 [fork-rt]: https://github.com/KMiri-rs/relibc/blob/1532f31098e40a63371868f35c8271b3f5318b67/redox-rt/src/proc.rs#L959-L995

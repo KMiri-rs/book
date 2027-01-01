@@ -26,6 +26,8 @@ r[redox.tests.levels]
 [Redox 适配总表](redox.md)中最初记录的 10 个 Rust 场景采用较宽的统计口径。
 [按执行路径复核](redox-userspace-support.md#r-redox.user.library.coverage)后，9 项为 L1，其中 [管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)按 `pipe.c` 的判据评定，另有 1 项是 ACID 原始 syscall 接口验证。运行器的 `Rust equivalent` 标签仅说明使用了 Rust 测试入口，等级见 `audit_level`。
 
+另有[源文件存在但默认清单未选中的线程用例](redox.md#r-redox.coverage.system)。运行器已验证两轮 `relibc/pthread/thread_fork`，结果为 `passed`，等级为 `pending`。运行成功、翻译等级和清单归属要分别核对。
+
 ## 转换与审查清单
 r[redox.tests.checklist]
 
@@ -173,6 +175,7 @@ r[redox.tests.libc.order]
 | 3 | `unistd/fsync`、`unistd/ftruncate` 经对应 libc 入口和在线 RedoxFS | 保留上游文件准备条件、描述符操作与路径操作的区别。检查同步、长度、只读拒绝、短读尾部和 EOF。 |
 | 4 | `unistd/dup` 经 `Pal::dup → fcntl(F_DUPFD)` 和 `redox_rt::sys::dup2 → fdcntl` | 自动选择空闲编号，替换已占用的标准输出，验证原始 printf 输出、文件内容和共享偏移。 |
 | 5 | [`unistd/pipe` 调用 relibc 的单线程 fork](redox-userspace-support/fork.md#r-redox.user.fork.example) | 区分执行流与 PID，核对父子返回、页隔离、12 字节消息、EOF 和两次退出。拒绝旧的独立子程序入口。 |
+| 6 | [工作线程发起 fork](redox-userspace-support/fork.md#r-redox.user.fork.worker.futex) | 每轮四个线程各循环三次，逐线程关联输出、正 PID、回收和休眠，核对子任务返回零并退出，最后汇合四次。 |
 
 `creat` 内部实际调用可变参数函数 `open`。先单独验证解释器能传递并读取 `mode_t`。
 若可变参数、TLS、信号或 stdio 尚未支持，记录首个受阻调用与诊断。绕过该调用的结果按实际等级保留，
@@ -181,7 +184,7 @@ r[redox.tests.libc.order]
 ### 让运行结果可以复核
 r[redox.tests.libc.audit]
 
-在 [`Redox/redox-os/scripts/kmiri-case.py`][runner] 中保留现有场景作为对照，通过 `--libc original` 为同一测试 ID 选择原始 relibc 路径。两条路径使用相同的输入、随机种子和检查选项，串行运行到不同目录。
+在 [`Redox/redox-os/scripts/kmiri-case.py`][runner] 中保留现有场景作为对照，通过 `--libc original` 为同一测试 ID 选择原始 relibc 路径。有两种路径的用例使用相同的输入、随机种子和检查选项，串行运行到不同目录。`relibc/pthread/thread_fork` 仅支持 `--libc original`，按上游 C 源码和同一执行流的日志核对。
 对照用于定位差异，最终以原始测试判据为准。
 
 - 扩展 `result.json`，分别记录执行状态、请求路径、实际命中的入口、审计等级、未覆盖项和输出比较结果。
@@ -203,7 +206,7 @@ r[redox.tests.libc.audit]
 [lib]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/lib.rs
 [pipe-expected]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/tests/expected/unistd/pipe.stdout
 [platform]: https://github.com/KMiri-rs/relibc/blob/d7cf1d6c9f2bfbc896109819f6c402812b602f01/src/platform/mod.rs
-[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
+[runner]: https://github.com/KMiri-rs/redox-os/blob/c531f3fbc948224e780003f8ece2e2ac15589a83/scripts/kmiri-case.py
 [user]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/kmiri-user/src/lib.rs
 
 [original-file]: https://github.com/TongmingLAIC/KMiri-rs/blob/3f501e08eda16bce4bb371c66f8e6599bd3ca399/user-programs/redox/original.rs#L186-L211

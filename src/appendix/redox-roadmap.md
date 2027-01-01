@@ -15,13 +15,14 @@ r[redox.roadmap.scope]
 | 2A relibc | write、gettimeofday、mmap、pipe、fsync、ftruncate、create、dup 八个 Rust 等价场景，文件服务也复用 read 和 write 转换 | 原始 C 程序执行数为 0，库路径已覆盖管道测试所需的单线程 fork | 0 |
 | 2A 扩展：编译原始 relibc | pthread 布局检查修复后，write 和 create 各通过两轮 | 编译期常量求值，六条诊断来自同一宏 | [1](redox.md#r-redox.ub.pthread) |
 | 2A 扩展：运行原始 relibc | gettimeofday、ftruncate 和 fsync 各通过两轮 L1 检查 | ftruncate 暴露共享 syscall 元数据对齐问题，修复见 Redox `54bcd759` | [1](redox.md#r-redox.ub.fs-meta) |
+| 2A 扩展：多线程 fork | 主线程与工作线程发起的用例各通过两轮，覆盖信号掩码、定时唤醒、正 PID 等待和 join | 引导服务负责进程创建，回调顺序待验证 | [2](redox.md#r-redox.ub) |
 | 2B RedoxFS | 八项独立测试，含六项内存盘用例，另有资源和请求分派验证 | 没有宿主 FUSE 挂载 | 0 |
 | 3 文件服务 | 内核协议、离线重放、在线读写、双客户端权限和偏移、等待期间断开 | 未启动完整进程管理器，服务使用固定时间和内存盘 | 0 |
-| 4 redox-os | 选择八个 relibc 场景和各一个 ACID、os-test 场景，按 ID 记录结果 | 十项均为 Rust 等价场景，不与上游原件重复计数 | 0 |
+| 4 redox-os | 按 ID 记录 9 个 relibc 场景和各一个 ACID、os-test 场景 | 10 项来自默认清单，线程扩展用例单列。原件通过数仍为 0 | 0 |
 | 5 机器 | 双核唤醒、IPI 和 TLB 应答，virtio 块设备完成与取消，AArch64 单核引导 | 设备使用板级测试驱动，AArch64 使用 KMiri 页表格式 | 0 |
-| **合计** | 按首次暴露的独立根因计数 | 运行时 4 处，编译期 1 处 | **5** |
+| **合计** | 按首次暴露的独立根因计数 | 运行时 6 处，编译期 1 处 | **7** |
 
-阶段 0 之前暴露三处运行时 UB。阶段 2A 接入原始 relibc 时，rustc 发现一处编译期 UB，KMiri 又在文件调用中发现一处运行时 UB。原始诊断、分析、修复与最小 PoC 见[适配期间的未定义行为](redox.md#r-redox.ub)。
+阶段 0 之前暴露三处运行时 UB。阶段 2A 接入原始 relibc 时，rustc 发现一处编译期 UB，KMiri 又在文件调用中发现一处运行时 UB。线程启动和 join 又各暴露一处运行时 UB。原始诊断、分析、修复与回归证据 见[适配期间的未定义行为](redox.md#r-redox.ub)。
 
 下方实施记录按完成当时的状态保留。启动场景不计入 25 项内核单元测试。各行之间有重叠，例如阶段 4 会调用阶段 2A 的同一批程序，不能将行内数字相加。
 
@@ -122,7 +123,7 @@ r[redox.roadmap.machine]
 ## 用户态适配五阶段的依赖与验收
 r[redox.roadmap.userspace]
 
-项目总路线图的阶段 1 和 2A 按内核任务与 relibc 划分工作。这里沿着[原测试需要改多少代码](redox-userspace-support.md#r-redox.user.port.reuse)单独跟踪用户态支持，编号仅用于下表。前三行已有定向证据，后两行列出待验证的目标。
+项目总路线图的阶段 1 和 2A 按内核任务与 relibc 划分工作。跨内核的分工见[原生用户态测试](../core-design/kernel-userspace.md)。这里沿着[原测试需要改多少代码](redox-userspace-support.md#r-redox.user.port.reuse)单独跟踪用户态支持，编号仅用于下表。前三行已有定向证据，后两行列出待验证的目标。
 
 | 用户态阶段 | 技术依赖 | 验收标准 |
 | --- | --- | --- |
@@ -132,9 +133,9 @@ r[redox.roadmap.userspace]
 | 4．Rust 标准库与用户运行时 | 为目标标准库提供正确的 Redox 后端，接入启动、分配、线程局部存储、工作目录和描述符初始化。 | 先用一个调用 `std::fs::write` 和 `std::fs::read` 的小程序验证读写，再检查缺失文件的错误。跟踪请求进入 Redox 内核及文件服务，排除宿主文件系统代为完成操作。 |
 | 5．原始 Rust 测试零修改 | 运行器能从固定的上游版本选取并构建原测试入口，按需准备参数、依赖和环境，采集程序输出和退出状态。 | 对照上游版本核对测试源码与辅助模块，确认构建输入未被替换。记录实际入口、执行的断言、输出与退出状态。逐项报告通过、失败和跳过的测试，不能从一个样例推断整个套件可运行。 |
 
-**阶段 3 的当前结果。** [现有 10 个测试入口](redox-userspace-support.md#r-redox.user.library.coverage)均已接入对应库接口。原始 relibc 覆盖的 9 项均满足 L1，含[单线程管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)。ACID 原测试使用裸系统调用，保留相同接口。新增单调时钟和非法地址检查都要求参数与同一执行流的返回值匹配。映射测试还核对两次解除映射，管道测试区分子任务向 fd 4 的写入与父任务的标准输出。
+**阶段 3 的当前结果。** [单项运行器的 11 个入口](redox-userspace-support.md#r-redox.user.library.coverage)中有 10 项调用 relibc。清单外的四线程用例单列为 pending，其余 9 项达到 L1，含[单线程管道测试](redox-userspace-support/fork.md#r-redox.user.fork.pipe)。ACID 原测试使用裸系统调用，保留相同接口。新增单调时钟和非法地址检查都要求参数与同一执行流的返回值匹配。映射测试还核对两次解除映射，管道测试区分子任务向 fd 4 的写入与父任务的标准输出。
 
-**进程创建的后续目标。** 优先以 relibc 的 C 测例为规范，使用 Rust 等价入口验证。参见 [ACID 的现状和后续接入条件](redox-userspace-support/acid.md#r-redox.user.acid.fork)。按[实现顺序与验收条件](redox-userspace-support/fork.md#r-redox.user.fork.order)逐项推进，前一项通过后再开始下一项。先完成单线程栈与私有分配复制，再支持多线程 fork，最后验证 `pthread_atfork`。[嵌套调用](redox-userspace-support/fork.md#r-redox.user.fork.stack)已在原始 relibc 和 Redox 内核上通过两轮，无子闭包的管道测试也已通过两轮，覆盖显式共享映射和私有写入，[主线程发起 fork](redox-userspace-support/fork.md#r-redox.user.fork.worker.join)已通过两轮，[四个工作线程并发发起 fork](redox-userspace-support/fork.md#r-redox.user.fork.worker.futex)也已通过两轮复测，等级待审。
+**进程创建的进度和后续目标。** 优先以 relibc 的 C 测例为规范，使用 Rust 等价入口验证。参见 [ACID 的现状和后续接入条件](redox-userspace-support/acid.md#r-redox.user.acid.fork)。按[实现顺序与验收条件](redox-userspace-support/fork.md#r-redox.user.fork.order)逐项推进，前一项通过后再开始下一项。前两项已完成定向复测。[嵌套调用](redox-userspace-support/fork.md#r-redox.user.fork.stack)已在原始 relibc 和 Redox 内核上通过两轮，无子闭包的管道测试也已通过两轮，覆盖显式共享映射和私有写入，[主线程发起 fork](redox-userspace-support/fork.md#r-redox.user.fork.worker.join)已通过两轮，[四个工作线程并发发起 fork](redox-userspace-support/fork.md#r-redox.user.fork.worker.futex)也已通过两轮复测，等级待审。下一项是[验证 pthread_atfork](redox-userspace-support/fork.md#r-redox.user.fork.hooks)，包括进程级注册、顺序、继承和失败处理。
 
 建议先用一个文件读写场景贯通第四阶段，再选择依赖相同的上游 Rust 测试验证第五阶段。若仍需把测试里的标准库调用改成 `UPtr` 或直接系统调用，应记录被替换的代码及实际覆盖路径。
 
@@ -417,7 +418,7 @@ r[redox.roadmap.libc.dup]
 [resource]: https://github.com/KMiri-rs/redoxfs/blob/9b63b194aec7b703c1c977f5b2dcae57f29542ae/src/mount/redox/resource.rs
 [rmm]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/rmm/src/kmiri.rs
 [run]: https://github.com/KMiri-rs/Redox/blob/a98d43ba3f39a7607cad38b1f34664ba38b4aa25/kmiri.sh
-[runner]: https://github.com/KMiri-rs/redox-os/blob/21b126b9c29e3122cab2be4b4f4b983fd7b0242d/scripts/kmiri-case.py
+[runner]: https://github.com/KMiri-rs/redox-os/blob/c531f3fbc948224e780003f8ece2e2ac15589a83/scripts/kmiri-case.py
 [schedule]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/startup/memory/kmiri/schedule.rs
 [scheme]: https://github.com/KMiri-rs/Redox/blob/a91869e2d487528a5b8be21a6845c4d58d9c9cd4/src/scheme/user.rs
 [sortix-time]: https://gitlab.com/sortix/os-test/-/blob/a9a7b87cc1f3b24e4f42c724ee1bb7f686157134/basic/time/clock_gettime.c

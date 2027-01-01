@@ -387,6 +387,8 @@ r[ifs.user]
 
 KMiri 不解释用户程序的机器码。用户程序是一个 Rust 函数，由 KMiri 解释（见[用户程序怎么写](#r-ifs.user.rust)），或者是机器描述的 `[user]` 里依次写明的步骤（旧写法，已有程序转写完后会删除，见[机器描述](#r-ifs.config.user)）。两种写法内核看到的一样。内核原生要返回用户态的地方，移植层改调 `user_step`，拿到用户程序下一件需要内核处理的事。进程、文件、地址空间都是内核自己的对象。
 
+在 Redox 适配分支，创建线程和进程时还要指定哪些资源共享、哪些资源需要复制。参见[用户程序的进程与线程状态](kernel-userspace.md#r-kernel-userspace.snapshot)。
+
 机器没有寄存器。内核和机器之间只传两样东西，每个用户线程各一份，由内核保存：
 
 ```rust
@@ -411,7 +413,7 @@ r[ifs.user.rust]
 | 指令 | 做什么 |
 |---|---|
 | `u_call(nr, args, ret)` | 发一次系统调用，六个参数，四个返回值 |
-| `u_child(func, data, size)` | 说明下一次系统调用造出的子进程或线程从哪个函数开始。`data` 当场复制，子进程拿到的是父进程这一刻的值 |
+| `u_child(func, data, size)` | 为需要独立入口的子任务指定起始函数。Redox 的[原始库 fork](kernel-userspace.md#r-kernel-userspace.handoff)改用暂停点快照。`data` 当场复制，子进程拿到的是父进程这一刻的值 |
 | `u_addr(func, at)` | 给函数一个用户态地址，交给内核当信号处理函数或程序入口。`at` 为 0 时由 KMiri 选地址；内核启动前指定的地址是程序的入口，程序运行中指定的是处理函数的地址；`usize::MAX` 表示内核最先启动的程序 |
 | `u_load(addr, dst, len, atomic)` | 读用户内存 |
 | `u_store(addr, src, len, atomic)` | 写用户内存 |

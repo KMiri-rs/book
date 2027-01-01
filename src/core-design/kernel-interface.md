@@ -203,6 +203,8 @@ r[iface.primitives.user]
 |---|---|---|---|---|---|
 | [`user_step`](kernel-interface-semantics.md#r-ifs.user) | 进用户态，直到它下次需要内核 | ● | ● | ● |  |
 
+上表按本章列出的四个内核和固定版本统计。Redox 适配分支还通过 [用户线程创建、fork 和退出接口](kernel-userspace.md#r-kernel-userspace.handoff)管理进程内的多条执行流。
+
 ### 各内核共用的情况
 r[iface.primitives.sharing]
 
