@@ -237,7 +237,7 @@ r[userspace-redesign.tasks.kmiri]
            stack_sp: usize,
            tls: usize,
        ) -> usize;
-       fn kern_miri_u_exec_bind(build_id_ptr: *const u8, build_id_len: usize, load_bias: usize);
+       fn kern_miri_u_exec_bind(ctx: usize, build_id_ptr: *const u8, build_id_len: usize, load_bias: usize);
 
        // 信号恢复与非局部跳转
        fn kern_miri_u_sigreturn() -> !;
